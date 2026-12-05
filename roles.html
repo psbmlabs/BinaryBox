@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roles and access - Binary Box Engineers</title>
+<link rel="stylesheet" href="assets/style.css"></head>
+<body>
+<script src="assets/core.js"></script>
+<script>
+window.NEED = 'sa';
+let cur = null, D = null; // selected role name, and your unsaved edits to it
+const clone = r => ({ name: r.name, description: r.description || '', perms: r.perms.slice(), canReview: r.canReview.slice(), count: r.count });
+boot('roles', async () => {
+  if (!roles.length) { $('#main').innerHTML = '<div class="box empty">No roles yet. Run setup in Apps Script, or type role names in the Roles sheet.</div>'; return; }
+  if (!roles.some(r => r.name === cur)) cur = roles[0].name;
+  if (!D || D.name !== cur) D = clone(roles.find(r => r.name === cur));
+  const dirty = JSON.stringify([D.description, D.perms.slice().sort(), D.canReview.slice().sort()]) !== JSON.stringify((r => [r.description || '', r.perms.slice().sort(), r.canReview.slice().sort()])(roles.find(r => r.name === cur)));
+  const ck = (on, attr, label) => '<label class="ck"><input type="checkbox" ' + attr + (on ? ' checked' : '') + '> ' + label + '</label>';
+  $('#main').innerHTML = '<div class="bar"><h2>Roles and access</h2><button class="p" onclick="addRole()">Add role</button></div>' +
+    '<p class="mu" style="margin-top:-6px">Add a role name in the <b>Roles</b> sheet (first column) or with the button, then choose here what it can open and do. Changes apply the next time that person loads a page.</p>' +
+    '<div class="rl"><div class="rlist"><div class="ri fixed"><b>Super Admin</b><span class="mu">Everything. Only one.</span></div>' +
+    roles.map((r, i) => '<button class="ri' + (r.name === cur ? ' on' : '') + '" onclick="pick(' + i + ')"><b>' + esc(r.name) + '</b><span class="mu">' + r.count + (r.count === 1 ? ' person' : ' people') + '</span></button>').join('') + '</div>' +
+    '<div class="redit"><div class="bar" style="margin-bottom:6px"><h3 style="margin:0;font-size:18px">' + esc(D.name) + '</h3><div>' +
+    '<button class="d" onclick="delRole()"' + (D.count ? ' disabled title="Move its people to another role first"' : '') + '>Delete role</button><button class="p" id="sv" onclick="saveRole()"' + (dirty ? '' : ' disabled') + '>Save changes</button></div></div>' +
+    '<label>Description (optional)</label><input id="rd" value="' + esc(D.description) + '" placeholder="What is this role for?">' +
+    PERM_GROUPS.map(g => '<h3 style="margin:18px 0 4px">' + g[0] + '</h3><div class="pg">' + g[1].map(p => ck(D.perms.indexOf(p[0]) > -1, 'data-p="' + p[0] + '"', p[1])).join('') + '</div>').join('') +
+    '<h3 style="margin:18px 0 4px">People of these roles can be reviewed by this role</h3><p class="mu" style="margin:0 0 6px">Also needs "Give ratings and reviews" above. Nobody can review themselves.</p><div class="pg">' +
+    roles.map(r => ck(D.canReview.indexOf(r.name) > -1, 'data-r="' + esc(r.name) + '"', esc(r.name))).join('') + '</div></div></div>';
+  const m = $('#main');
+  m.querySelectorAll('[data-p],[data-r]').forEach(c => c.onchange = () => { const k = c.dataset.p || c.dataset.r, a = c.dataset.p ? D.perms : D.canReview, x = a.indexOf(k); if (c.checked && x < 0) a.push(k); if (!c.checked && x > -1) a.splice(x, 1); mark(); });
+  $('#rd').oninput = e => { D.description = e.target.value; mark(); };
+});
+function mark() { const b = $('#sv'); if (b) b.disabled = false; }
+function pick(i) { cur = roles[i].name; D = null; refresh(); }
+async function saveRole() {
+  const back = busy($('#sv'), 'Saving...');
+  try { await call('saveRole', { name: D.name, description: D.description, perms: D.perms, canReview: D.canReview }); D = null; toast('Role saved'); await refresh(); } catch (e) { back(); toast(e.message, 'err'); }
+}
+async function delRole() {
+  if (!(await ask('Delete the role "' + D.name + '"?', 'Delete', true))) return;
+  try { await call('delRole', { name: D.name }); cur = null; D = null; toast('Role deleted'); await refresh(); } catch (e) { toast(e.message, 'err'); }
+}
+function addRole() {
+  modal('<h3>Add role</h3><label>Role name</label><input id="n1" placeholder="e.g. Team Lead"><label>Start from (optional)</label><select id="n2"><option value="">No access, I will tick it myself</option>' + roles.map(r => '<option>' + esc(r.name) + '</option>').join('') + '</select>' +
+    '<div class="end"><button onclick="closeM()">Cancel</button><button class="p" id="ok">Create role</button></div>');
+  $('#ok').onclick = async () => {
+    const n = val('n1').trim(), src = roles.find(r => r.name === val('n2')), b = $('#ok'), back = busy(b, 'Creating...');
+    try { await call('saveRole', { name: n, description: '', perms: src ? src.perms : [], canReview: src ? src.canReview : [] }); cur = n; D = null; closeM(); toast('Role created. Now choose its access.'); await refresh(); }
+    catch (e) { back(); $('#me').textContent = e.message; }
+  };
+}
+</script></body></html>

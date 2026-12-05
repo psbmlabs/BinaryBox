@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Profile - Binary Box Engineers Tracker</title>
+<link rel="stylesheet" href="assets/style.css"></head>
+<body>
+<script src="assets/core.js"></script>
+<script>
+boot('', async () => {
+  const em = new URLSearchParams(location.search).get('e') || me.email;
+  const u = users.find(x => x.email === em);
+  if (!u) { $('#main').innerHTML = '<div class="box empty">Profile not found, or you do not have access.</div>'; return; }
+  const t = tasks.filter(x => x.assignee === em), d = t.filter(x => x.status === 'Done').length, r = avg(em);
+  const rep = reports.filter(x => x.email === em).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  const rv = reviews.filter(x => x.assignee === em).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  const kv = (a, b) => '<div><span>' + a + '</span>' + esc(b || '-') + '</div>';
+  let h = '<div class="bar"><h2 style="display:flex;gap:12px;align-items:center">' + av(u.name, 44) + esc(u.name) + '</h2><div>' + (reviewable.indexOf(em) > -1 ? '<button class="p" onclick="revForm(\'' + esc(em) + '\')">Review</button>' : '') + '</div></div>' +
+    '<div class="box" style="margin-bottom:18px"><div class="kv">' + kv('Employee ID', u.empId) + kv('Designation', u.designation) + kv('Role', u.role) + kv('Team', u.team) + kv('Joining date', u.joiningDate) + kv('Email', u.email) + '</div></div>' +
+    '<div class="stats"><div class="stat"><b>' + t.length + '</b><span>Tasks</span></div><div class="stat"><b>' + (t.length ? Math.round(d * 100 / t.length) + '%' : '-') + '</b><span>Completed</span></div><div class="stat"><b>' + (r ? r.toFixed(1) : '-') + '</b><span>Average rating</span></div></div>' +
+    '<h3>Work reports</h3>';
+  h += rep.length ? '<div class="box" style="margin-bottom:18px"><table><tr><th>Report</th><th>Period</th><th>Submitted</th><th></th></tr>' + rep.map(x => '<tr><td>' + esc(x.title) + '</td><td>' + esc(x.periodStart || '-') + ' to ' + esc(x.periodEnd || '-') + '</td><td>' + esc(String(x.createdAt).slice(0, 10)) + '</td><td style="white-space:nowrap"><a class="btn s" href="report.html?id=' + x.id + '">View</a> <a class="btn s" href="report.html?id=' + x.id + '&dl=1">Download PDF</a></td></tr>').join('') + '</table></div>' : '<div class="box empty" style="margin-bottom:18px">No reports submitted yet.</div>';
+  h += '<h3>Reviews</h3>' + (rv.length ? '<div class="box">' + rv.map(x => '<div class="rev"><div>' + stars(Number(x.rating)) + ' <span class="mu">' + esc(String(x.createdAt).slice(0, 10)) + ' by ' + esc(nm(x.reviewer)) + '</span></div>' + (x.comment ? '<div>' + esc(x.comment) + '</div>' : '') + '</div>').join('') + '</div>' : '<div class="box empty">No reviews yet.</div>');
+  $('#main').innerHTML = h;
+});
+</script></body></html>

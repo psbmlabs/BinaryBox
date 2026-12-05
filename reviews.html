@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reviews - Binary Box Engineers Tracker</title>
+<link rel="stylesheet" href="assets/style.css"></head>
+<body>
+<script src="assets/core.js"></script>
+<script>
+window.NEED = 'tab_reviews';
+boot('reviews', async () => {
+  let h = '<div class="bar"><h2>' + (can('reviews_view_all') ? 'Ratings and reviews' : 'Reviews about me') + '</h2>' +
+    (reviewable.length ? '<button class="p" onclick="revForm()">Add review</button>' : '') + '</div>';
+  h += reviews.length ? '<div class="box">' + reviews.slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).map(r => {
+    const t = tasks.find(x => x.id === r.taskId);
+    return '<div class="rev"><div class="bar" style="margin:0"><div>' + who(nm(r.assignee)) + ' ' + stars(Number(r.rating)) + '</div><div class="mu">' + esc(String(r.createdAt).slice(0, 10)) +
+      (me.role === 'Super Admin' || r.reviewer === me.email ? ' <button class="s d" onclick="delRev(\'' + r.id + '\')">Delete</button>' : '') + '</div></div>' +
+      (t ? '<div class="mu">Task: ' + esc(t.title) + '</div>' : '') + (r.comment ? '<div>' + esc(r.comment) + '</div>' : '') + '<div class="mu">by ' + esc(nm(r.reviewer)) + '</div></div>';
+  }).join('') + '</div>' : '<div class="box empty">No reviews yet.</div>';
+  $('#main').innerHTML = h;
+});
+async function delRev(id) { if (await ask('Delete this review?', 'Delete', true)) act(() => call('delReview', { id: id }), 'Review deleted'); }
+</script></body></html>

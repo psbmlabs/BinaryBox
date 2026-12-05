@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Employees - Binary Box Engineers</title>
+<link rel="stylesheet" href="assets/style.css"></head>
+<body>
+<script src="assets/core.js"></script>
+<script>
+window.NEED = 'tab_team';
+const SA = () => me.role === 'Super Admin';
+const TEAM_LIST = ['App', 'Web', 'ERP', 'Security', 'Network', 'Other'];
+boot('team', async () => {
+  let h = '<div class="bar"><h2>Employees</h2>' + (SA() ? '<button class="p" onclick="userForm()">Add member</button>' : '') + '</div>';
+  if (SA()) h += '<p class="mu">You can change roles and details here. What each role can open and do is set on the Roles and access page.</p>';
+  h += '<div class="box"><table><tr><th>Name</th><th>Employee ID</th><th>Designation</th><th>Role</th><th>Team</th><th>Rating</th><th></th></tr>' +
+    users.map((u, i) => {
+      const r = avg(u.email);
+      return '<tr><td><a class="lk" href="profile.html?e=' + encodeURIComponent(u.email) + '">' + who(u.name) + '</a>' + (u.active ? '' : ' <span class="mu">(disabled)</span>') + '</td><td>' + esc(u.empId || '-') + '</td><td>' + esc(u.designation || '-') + '</td><td>' + esc(u.role) + '</td><td>' + esc(u.team) + '</td>' +
+        '<td>' + (r ? stars(r) + ' ' + r.toFixed(1) : '<span class="mu">-</span>') + '</td><td style="white-space:nowrap"><a class="btn s" href="profile.html?e=' + encodeURIComponent(u.email) + '">Profile</a> ' +
+        (reviewable.indexOf(u.email) > -1 ? '<button class="s" onclick="revForm(\'' + esc(u.email) + '\')">Review</button> ' : '') +
+        (SA() ? '<button class="s" onclick="userForm(' + i + ')">Edit</button>' : '') + '</td></tr>';
+    }).join('') + '</table></div>';
+  $('#main').innerHTML = h;
+});
+function userForm(i) {
+  const edit = i !== undefined, u = edit ? users[i] : { role: (roles[0] || {}).name, team: 'App', active: true };
+  const isSA = u.role === 'Super Admin', self = edit && u.email === me.email;
+  const names = roles.map(r => r.name); if (u.role && !isSA && names.indexOf(u.role) < 0) names.push(u.role);
+  modal('<h3>' + (edit ? 'Edit member' : 'Add member') + '</h3><label>Name</label><input id="u1" value="' + esc(u.name) + '"><label>Email</label><input id="u2" type="email" value="' + esc(u.email) + '" ' + (edit ? 'disabled' : '') + '>' +
+    '<div class="row"><div><label>Employee ID</label><input id="u7" value="' + esc(u.empId) + '"></div><div><label>Joining date</label><input id="u9" type="date" value="' + esc(u.joiningDate) + '"></div></div>' +
+    '<label>Designation</label><input id="u8" value="' + esc(u.designation) + '" placeholder="e.g. Jr. Executive - Mobile App Developer">' +
+    '<div class="row"><div><label>Role</label>' + (isSA ? '<input value="Super Admin" disabled>' : sel('u3', names, u.role)) + '</div><div><label>Team</label>' + sel('u4', TEAM_LIST, u.team) + '</div></div>' +
+    '<label>' + (edit ? 'New password (leave blank to keep)' : 'Password (8+ characters)') + '</label><input id="u5" type="password" autocomplete="new-password">' +
+    '<label class="ck"><input type="checkbox" id="u6" ' + (u.active ? 'checked' : '') + (self ? ' disabled' : '') + '> Active</label>' +
+    '<div class="end"><button onclick="closeM()">Cancel</button><button class="p" id="sv">Save member</button></div>');
+  $('#sv').onclick = () => submit('saveUser', {
+    name: val('u1'), email: val('u2'), role: isSA ? 'Super Admin' : val('u3'), team: val('u4'), password: val('u5'), active: $('#u6').checked,
+    empId: val('u7'), designation: val('u8'), joiningDate: val('u9')
+  });
+}
+</script></body></html>

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Report editor - Binary Box Engineers</title>
+<link rel="stylesheet" href="assets/style.css"></head>
+<body>
+<script src="assets/vendor/tiptap.js"></script>
+<script src="assets/vendor/purify.min.js"></script>
+<script src="assets/core.js"></script>
+<script>
+window.NEED = 'reports_write';
+const TITLES = ['Probation Period Work Summary', '6 Month Work Summary', '1 Year Work Summary'];
+const qid = new URLSearchParams(location.search).get('id'), DK = 'draft3_' + (qid || 'new');
+let S = null, E = null, inited = false, dirty = false;
+
+const ico2 = d => '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' + d + '</svg>';
+const AL = { left: '<path d="M4 6h16M4 12h10M4 18h14"/>', center: '<path d="M4 6h16M7 12h10M5 18h14"/>', right: '<path d="M4 6h16M10 12h10M6 18h14"/>', justify: '<path d="M4 6h16M4 12h16M4 18h16"/>' };
+const TB = '<div class="etb" id="etb">' +
+  '<div class="tg"><button data-c="undo" title="Undo">\u21b6</button><button data-c="redo" title="Redo">\u21b7</button></div>' +
+  '<div class="tg"><select id="tbBlock" title="Text style"><option value="p">Normal text</option><option value="1">Title</option><option value="2">Heading</option><option value="3">Subheading</option></select></div>' +
+  '<div class="tg"><button data-c="bold" title="Bold"><b>B</b></button><button data-c="italic" title="Italic"><i>I</i></button><button data-c="underline" title="Underline"><u>U</u></button><button data-c="strike" title="Strikethrough"><s>S</s></button></div>' +
+  '<div class="tg"><button data-c="orderedList" title="Numbered list">1.</button><button data-c="bulletList" title="Bullet list">\u2022</button><button data-c="lift" title="Outdent">\u21e4</button><button data-c="sink" title="Indent">\u21e5</button></div>' +
+  '<div class="tg">' + ['left', 'center', 'right', 'justify'].map(a => '<button data-c="' + a + '" title="Align ' + a + '">' + ico2(AL[a]) + '</button>').join('') + '</div>' +
+  '<div class="tg"><span class="lb">Text</span><input type="color" id="cText" value="#111111" title="Text color"><span class="lb">Highlight</span><input type="color" id="cHi" value="#fff3a3" title="Highlight color"></div>' +
+  '<div class="tg"><button data-c="bar" title="Section bar (black heading bar)">Section bar</button><button data-c="hr" title="Thick line">Line</button><button data-c="hr2" title="Thin line">Thin line</button><button data-c="box" title="Put the selection in a box">Box</button><button data-c="table" title="Insert table">Table</button><button data-c="info" title="Name / ID info box like the PDF">Info box</button><button data-c="link" title="Link">Link</button><button data-c="clear" title="Clear formatting">Clear</button></div>' +
+  '<div class="tg" id="xBar" style="display:none"><span class="lb">Bar color</span><select id="sBar"><option value="black">Black</option><option value="blue">Blue</option><option value="green">Green</option><option value="gray">Gray</option></select></div>' +
+  '<div class="tg" id="xBox" style="display:none"><span class="lb">Box style</span><select id="sBox"><option value="plain">Outline</option><option value="tint">Tinted</option></select></div>' +
+  '<div class="tg" id="xTab" style="display:none"><span class="lb">Table</span><select id="sTab"><option value="grid">Grid</option><option value="info">Info box</option></select><button data-c="addRow">+ Row</button><button data-c="addCol">+ Col</button><button data-c="delRow">\u2212 Row</button><button data-c="delCol">\u2212 Col</button><button data-c="merge">Merge</button><span class="lb">Cell</span><input type="color" id="cCell" value="#efefef" title="Cell background"><button class="d" data-c="delTable">Delete table</button></div></div>';
+
+function makeExts() {
+  const { Node, mergeAttributes, StarterKit, Underline, Link, TextAlign, TextStyle, Color, Highlight, Table, TableRow, TableCell, TableHeader, Placeholder, HorizontalRule } = TT;
+  const tone = d => ({ default: d, parseHTML: e => e.getAttribute('data-tone') || d, renderHTML: a => ({ 'data-tone': a.tone }) });
+  const Bar = Node.create({ name: 'bar', group: 'block', content: 'inline*', defining: true,
+    addAttributes() { return { tone: tone('black') }; }, parseHTML() { return [{ tag: 'div.rbar' }]; },
+    renderHTML({ HTMLAttributes }) { return ['div', mergeAttributes(HTMLAttributes, { class: 'rbar' }), 0]; },
+    addKeyboardShortcuts() { return { Enter: ({ editor }) => editor.isActive('bar') ? editor.chain().focus().splitBlock().setNode('paragraph').run() : false }; } });
+  const Box = Node.create({ name: 'rbox', group: 'block', content: 'block+', defining: true,
+    addAttributes() { return { tone: tone('plain') }; }, parseHTML() { return [{ tag: 'div.rbox' }]; },
+    renderHTML({ HTMLAttributes }) { return ['div', mergeAttributes(HTMLAttributes, { class: 'rbox' }), 0]; } });
+  const Rule = HorizontalRule.extend({ addAttributes() { return { kind: { default: 'thick', parseHTML: e => e.classList.contains('thin') ? 'thin' : 'thick', renderHTML: a => ({ class: a.kind === 'thin' ? 'thin' : 'thick' }) } }; } });
+  const Tbl = Table.extend({ addAttributes() { return Object.assign({}, this.parent && this.parent(), { variant: { default: 'grid', parseHTML: e => e.classList.contains('info') ? 'info' : 'grid', renderHTML: a => a.variant === 'info' ? { class: 'info' } : {} } }); } });
+  const bg = { bg: { default: null, parseHTML: e => e.style.backgroundColor || null, renderHTML: a => a.bg ? { style: 'background-color:' + a.bg } : {} } };
+  const Cell = TableCell.extend({ addAttributes() { return Object.assign({}, this.parent && this.parent(), bg); } });
+  const Head = TableHeader.extend({ addAttributes() { return Object.assign({}, this.parent && this.parent(), bg); } });
+  return [StarterKit.configure({ horizontalRule: false, heading: { levels: [1, 2, 3] } }), Underline, Link.configure({ openOnClick: false, autolink: false }), TextAlign.configure({ types: ['heading', 'paragraph'] }),
+    TextStyle, Color, Highlight.configure({ multicolor: true }), Rule, Tbl.configure({ resizable: false }), TableRow, Cell, Head, Bar, Box, Placeholder.configure({ placeholder: 'Start writing...' })];
+}
+
+const ago = m => { const d = new Date(); d.setMonth(d.getMonth() - m); return d.toISOString().slice(0, 10); };
+function autoDates() { const t = S.title; S.periodEnd = today(); S.periodStart = t.indexOf('Probation') === 0 ? (me.joiningDate || '') : t.indexOf('1 Year') === 0 ? ago(12) : ago(6); }
+const tpl = title => '<h1>' + esc(title) + '</h1><hr class="thick">' + infoTable(me) + '<div class="rbar" data-tone="black">Section heading</div><ol><li><p>First item</p></li></ol>';
+const legacyFix = h => h.replace(/class="ql-align-(left|center|right|justify)"/g, 'style="text-align:$1"');
+function loadHTML(r) { // turn a stored report into editor content
+  if (isFullDoc(r.body)) { const d = document.createElement('div'); d.innerHTML = safeHTML(r.body); const w = d.querySelector('.rdoc'); return w ? w.innerHTML : d.innerHTML; }
+  return '<h1>' + esc(r.title) + '</h1><hr class="thick">' + infoTable(me) + legacyFix(bodyHTML(r.body));
+}
+function touch() { dirty = true; try { localStorage.setItem(DK, JSON.stringify({ title: S.title, periodStart: S.periodStart, periodEnd: S.periodEnd, html: E.getHTML() })); } catch (e) {} }
+function retitle(oldT, newT) {
+  let done = false;
+  E.state.doc.descendants((n, pos) => { if (done) return false; if (n.type.name === 'heading' && n.attrs.level === 1) { done = true; if (n.textContent === oldT) E.chain().command(({ tr }) => { tr.insertText(newT, pos + 1, pos + 1 + n.content.size); return true; }).run(); return false; } });
+}
+const atEnd = html => E.chain().insertContentAt(E.state.doc.content.size, html).run();
+
+function draw() {
+  if (typeof TT === 'undefined') { $('#main').innerHTML = '<div class="box empty">The editor files could not load. Check that assets/vendor/tiptap.js was uploaded.</div>'; return; }
+  const opts = TITLES.indexOf(S.title) > -1 ? TITLES : [S.title].concat(TITLES);
+  $('#main').innerHTML = '<div class="bar"><h2>' + (qid ? 'Edit report' : 'Write report') + '</h2><div><button id="ads">Add section</button><button id="imp">Import text</button><button id="adn">Add my completed tasks</button><button id="cx">Cancel</button><button class="p" id="sv">Submit report</button></div></div>' +
+    '<div class="box" style="padding:4px 18px 16px;margin-bottom:16px;overflow:visible"><div class="row"><div style="flex:1.4"><label>Report type</label>' + sel('p1', opts, S.title) + '</div><div><label>From</label><input id="p2" type="date" value="' + esc(S.periodStart) + '"></div><div><label>To</label><input id="p3" type="date" value="' + esc(S.periodEnd) + '"></div></div></div>' +
+    TB + '<div class="paper dcs" id="paper"></div>';
+  E = new TT.Editor({ element: $('#paper'), extensions: makeExts(), content: S.html, onUpdate: touch, onSelectionUpdate: sync, onTransaction: sync });
+  wire(); sync();
+}
+function sync() {
+  if (!E) return;
+  const A = { bold: 'bold', italic: 'italic', underline: 'underline', strike: 'strike', orderedList: 'orderedList', bulletList: 'bulletList', box: 'rbox', bar: 'bar' };
+  Object.keys(A).forEach(k => { const b = document.querySelector('[data-c="' + k + '"]'); if (b) b.classList.toggle('on', E.isActive(A[k])); });
+  ['left', 'center', 'right', 'justify'].forEach(a => { const b = document.querySelector('[data-c="' + a + '"]'); if (b) b.classList.toggle('on', E.isActive({ textAlign: a })); });
+  $('#tbBlock').value = E.isActive('heading', { level: 1 }) ? '1' : E.isActive('heading', { level: 2 }) ? '2' : E.isActive('heading', { level: 3 }) ? '3' : 'p';
+  const inBar = E.isActive('bar'), inBox = E.isActive('rbox'), inTab = E.isActive('table');
+  $('#xBar').style.display = inBar ? '' : 'none'; $('#xBox').style.display = inBox ? '' : 'none'; $('#xTab').style.display = inTab ? '' : 'none';
+  if (inBar) $('#sBar').value = E.getAttributes('bar').tone || 'black'; if (inBox) $('#sBox').value = E.getAttributes('rbox').tone || 'plain'; if (inTab) $('#sTab').value = E.getAttributes('table').variant || 'grid';
+}
+function cmd(c) {
+  const ch = () => E.chain().focus();
+  const m = {
+    undo: () => ch().undo().run(), redo: () => ch().redo().run(), bold: () => ch().toggleBold().run(), italic: () => ch().toggleItalic().run(), underline: () => ch().toggleUnderline().run(), strike: () => ch().toggleStrike().run(),
+    orderedList: () => ch().toggleOrderedList().run(), bulletList: () => ch().toggleBulletList().run(), lift: () => ch().liftListItem('listItem').run(), sink: () => ch().sinkListItem('listItem').run(),
+    left: () => ch().setTextAlign('left').run(), center: () => ch().setTextAlign('center').run(), right: () => ch().setTextAlign('right').run(), justify: () => ch().setTextAlign('justify').run(),
+    bar: () => E.isActive('bar') ? ch().setNode('paragraph').run() : ch().setNode('bar').run(), hr: () => ch().insertContent({ type: 'horizontalRule', attrs: { kind: 'thick' } }).run(), hr2: () => ch().insertContent({ type: 'horizontalRule', attrs: { kind: 'thin' } }).run(),
+    box: () => E.isActive('rbox') ? ch().lift('rbox').run() : ch().wrapIn('rbox').run(), table: () => ch().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), info: () => ch().insertContent(infoTable(me)).run(),
+    link: linkForm, clear: () => ch().unsetAllMarks().clearNodes().run(),
+    addRow: () => ch().addRowAfter().run(), addCol: () => ch().addColumnAfter().run(), delRow: () => ch().deleteRow().run(), delCol: () => ch().deleteColumn().run(), merge: () => ch().mergeOrSplit().run(), delTable: () => ch().deleteTable().run()
+  };
+  if (m[c]) m[c]();
+}
+function wire() {
+  $('#etb').addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); }); // keep the text selection
+  $('#etb').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) cmd(b.dataset.c); });
+  $('#tbBlock').onchange = e => { const v = e.target.value, c = E.chain().focus(); if (v === 'p') c.setParagraph().run(); else c.setHeading({ level: +v }).run(); };
+  $('#cText').oninput = e => E.chain().focus().setColor(e.target.value).run(); $('#cHi').oninput = e => E.chain().focus().setHighlight({ color: e.target.value }).run();
+  $('#cCell').oninput = e => E.chain().focus().setCellAttribute('bg', e.target.value).run();
+  $('#sBar').onchange = e => E.chain().focus().updateAttributes('bar', { tone: e.target.value }).run(); $('#sBox').onchange = e => E.chain().focus().updateAttributes('rbox', { tone: e.target.value }).run();
+  $('#sTab').onchange = e => E.chain().focus().updateAttributes('table', { variant: e.target.value }).run();
+  $('#p1').oninput = e => { const old = S.title; S.title = e.target.value; autoDates(); $('#p2').value = S.periodStart; $('#p3').value = S.periodEnd; retitle(old, S.title); touch(); };
+  $('#p2').oninput = e => { S.periodStart = e.target.value; touch(); }; $('#p3').oninput = e => { S.periodEnd = e.target.value; touch(); };
+  $('#ads').onclick = () => { const at = E.state.doc.content.size; atEnd('<div class="rbar" data-tone="black">Section heading</div><ol><li><p>Item</p></li></ol>'); E.chain().focus().setTextSelection({ from: at + 1, to: at + 1 + 'Section heading'.length }).run(); };
+  $('#adn').onclick = addDone; $('#imp').onclick = importForm; $('#sv').onclick = submitReport;
+  $('#cx').onclick = async () => { if (dirty && !(await ask('Discard your changes?', 'Discard', true))) return; try { localStorage.removeItem(DK); } catch (e) {} location.href = 'dashboard.html'; };
+}
+function linkForm() {
+  const cur = E.getAttributes('link').href || '';
+  modal('<h3>Link</h3><label>Web address</label><input id="lk" placeholder="https://example.com" value="' + esc(cur) + '"><div class="end"><button onclick="closeM()">Cancel</button><button id="lkx" class="d">Remove</button><button class="p" id="lko">Apply</button></div>');
+  $('#lkx').onclick = () => { E.chain().focus().extendMarkRange('link').unsetLink().run(); closeM(); };
+  $('#lko').onclick = () => { let u = val('lk').trim(); if (!u) return; if (!/^(https?:\/\/|mailto:)/i.test(u)) u = 'https://' + u; E.chain().focus().extendMarkRange('link').setLink({ href: u }).run(); closeM(); };
+}
+function addDone() {
+  const f = S.periodStart, t = S.periodEnd;
+  const l = tasks.filter(x => x.assignee === me.email && x.status === 'Done' && (!f || String(x.updatedAt).slice(0, 10) >= f) && (!t || String(x.updatedAt).slice(0, 10) <= t));
+  if (!l.length) { toast('No completed tasks of yours were found in this period.', 'err'); return; }
+  atEnd(secsHTML([{ h: 'Completed tasks', items: l.map(x => x.title) }])); touch(); toast(l.length + ' completed task' + (l.length === 1 ? '' : 's') + ' added');
+}
+function importForm() {
+  modal('<h3>Import text</h3><p class="mu" style="margin:0 0 6px">Paste a list copied from a PDF or document. A line followed by "1." becomes a black section bar, numbered lines become a numbered list.</p><textarea id="im" style="min-height:220px"></textarea>' +
+    '<div class="end"><button onclick="closeM()">Cancel</button><button class="p" id="ok">Add to report</button></div>');
+  $('#ok').onclick = () => {
+    const r = parseLoose(val('im')); if (!r.length) { $('#me').textContent = 'Nothing to import. Use numbered lines like "1. Item" under a heading.'; return; }
+    atEnd(secsHTML(r)); closeM(); touch(); toast(r.length + ' section' + (r.length === 1 ? '' : 's') + ' imported');
+  };
+}
+async function submitReport() {
+  if (!E.getText().trim()) { toast('Write your summary first.', 'err'); return; }
+  if (!S.periodStart || !S.periodEnd) { toast('Choose the From and To dates.', 'err'); return; }
+  const body = safeHTML('<div class="rdoc">' + E.getHTML() + '</div>'); if (body.length > 40000) { toast('This report is too long. Please shorten it.', 'err'); return; }
+  const back = busy($('#sv'), 'Submitting...');
+  try {
+    await call('saveReport', { id: qid, title: S.title, periodStart: S.periodStart, periodEnd: S.periodEnd, body: body });
+    try { localStorage.removeItem(DK); sessionStorage.setItem('flash', qid ? 'Report updated' : 'Report submitted'); sessionStorage.removeItem('cache'); } catch (e) {}
+    location.href = 'dashboard.html';
+  } catch (e) { back(); toast(e.message, 'err'); }
+}
+
+boot('dashboard', async () => {
+  if (inited) return; // render once: later refreshes must not wipe what you are typing
+  const r = qid ? reports.find(x => x.id === qid && x.email === me.email) : null;
+  if (qid && !r) { $('#main').innerHTML = '<div class="box empty">Report not found, or it is still loading.</div>'; return; }
+  inited = true;
+  S = r ? { title: r.title, periodStart: r.periodStart, periodEnd: r.periodEnd, html: loadHTML(r) } : { title: TITLES[1], periodStart: '', periodEnd: '', html: '' };
+  if (!r) { autoDates(); S.html = tpl(S.title); }
+  try { const d = JSON.parse(localStorage.getItem(DK) || 'null'); if (d && d.html) { S = d; dirty = true; setTimeout(() => toast('Your unsaved draft was restored'), 400); } } catch (e) {}
+  draw();
+});
+</script></body></html>

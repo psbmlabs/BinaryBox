@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tasks - Binary Box Engineers Tracker</title>
+<link rel="stylesheet" href="assets/style.css"></head>
+<body>
+<script src="assets/core.js"></script>
+<script>
+window.NEED = 'tab_tasks';
+const f = { q: '', s: '', u: '' };
+boot('tasks', async () => {
+  const l = tasks.filter(x => (!f.s || x.status === f.s) && (!f.u || x.assignee === f.u) && (!f.q || (x.title + ' ' + x.description).toLowerCase().includes(f.q.toLowerCase())));
+  const all = can('tasks_view_all');
+  let h = '<div class="bar"><div><input id="fq" placeholder="Search tasks" value="' + esc(f.q) + '">' +
+    '<div class="chips">' + [''].concat(STATUS).map(s => '<button class="chip' + (f.s === s ? ' on' : '') + '" data-s="' + s + '">' + (s || 'All') + '<b>' + (s ? tasks.filter(x => x.status === s).length : tasks.length) + '</b></button>').join('') + '</div>' +
+    (all ? '<select id="fu"><option value="">Everyone</option>' + users.map(u => '<option value="' + esc(u.email) + '" ' + (f.u === u.email ? 'selected' : '') + '>' + esc(u.name) + '</option>').join('') + '</select>' : '') + '</div>' +
+    (can('tasks_create') ? '<button class="p" onclick="taskForm()">New task</button>' : '') + '</div>';
+  h += l.length ? '<div class="box"><table><tr><th>Task</th>' + (all ? '<th>Assignee</th>' : '') + '<th>Priority</th><th>Status</th><th>Due</th><th></th></tr>' +
+    l.map(x => {
+      const ed = can('tasks_edit_all') || x.assignee === me.email;
+      return '<tr><td>' + esc(x.title) + (x.description ? '<div class="mu">' + esc(x.description) + '</div>' : '') + '</td>' + (all ? '<td>' + who(nm(x.assignee)) + '</td>' : '') +
+        '<td><span class="pill ' + cls(x.priority) + '">' + esc(x.priority) + '</span></td><td>' +
+        (ed ? '<select style="width:auto" onchange="setStatus(\'' + x.id + '\',this.value)">' + STATUS.map(s => '<option ' + (x.status === s ? 'selected' : '') + '>' + s + '</option>').join('') + '</select>' : '<span class="pill ' + cls(x.status) + '">' + esc(x.status) + '</span>') +
+        '</td><td class="' + (late(x) ? 'late' : '') + '">' + esc(x.due || '-') + '</td><td style="white-space:nowrap">' +
+        (can('tasks_edit_all') ? '<button class="s" onclick="taskForm(\'' + x.id + '\')">Edit</button> ' : '') +
+        (reviewable.indexOf(x.assignee) > -1 ? '<button class="s" onclick="revForm(\'' + esc(x.assignee) + '\',\'' + x.id + '\')">Review</button> ' : '') +
+        (can('tasks_delete') ? '<button class="s d" onclick="delTask(\'' + x.id + '\')">Delete</button>' : '') + '</td></tr>';
+    }).join('') + '</table></div>' : '<div class="box empty">No tasks match.</div>';
+  $('#main').innerHTML = h;
+  $('#fq').oninput = e => { f.q = e.target.value; const p = e.target.selectionStart; refresh().then(() => { const i = $('#fq'); i.focus(); i.setSelectionRange(p, p); }); };
+  document.querySelectorAll('.chip').forEach(c => c.onclick = () => { f.s = c.dataset.s; refresh(); });
+  if ($('#fu')) $('#fu').onchange = e => { f.u = e.target.value; refresh(); };
+});
+function taskForm(id) {
+  const t = tasks.find(x => x.id === id) || { status: 'To Do', priority: 'Medium' };
+  modal('<h3>' + (id ? 'Edit task' : 'New task') + '</h3><label>Title</label><input id="t1" value="' + esc(t.title) + '"><label>Description</label><textarea id="t2">' + esc(t.description) + '</textarea>' +
+    '<label>Assign to</label>' + usel('t3', t.assignee) + '<div class="row"><div><label>Priority</label>' + sel('t4', PRIO, t.priority) + '</div><div><label>Status</label>' + sel('t5', STATUS, t.status) + '</div></div>' +
+    '<label>Due date</label><input id="t6" type="date" value="' + esc(t.due) + '"><div class="end"><button onclick="closeM()">Cancel</button><button class="p" id="sv">Save task</button></div>');
+  $('#sv').onclick = () => { if (!val('t1').trim()) { $('#me').textContent = 'Title is required.'; return; } submit('saveTask', { id: id, title: val('t1'), description: val('t2'), assignee: val('t3'), priority: val('t4'), status: val('t5'), due: val('t6') }); };
+}
+async function setStatus(id, s) {
+  try { await call('saveTask', Object.assign({}, tasks.find(x => x.id === id), { status: s })); toast('Status updated'); await refresh(); } catch (e) { toast(e.message, 'err'); refresh(); }
+}
+async function delTask(id) { if (await ask('Delete this task?', 'Delete', true)) act(() => call('delTask', { id: id }), 'Task deleted'); }
+</script></body></html>
