@@ -1,12 +1,13 @@
 /* ====== Apps Script Web app URL (must end with /exec) ====== */
 const API_URL = 'https://script.google.com/macros/s/AKfycbzaaduDIQ5m4KKRomi1Zf4d7rzq5XrvaUl6IMaTeo9Or8epags-XBZeRJ-0_nTx_cd1xQ/exec';
 
-/* What a role can open and do. The Super Admin ticks these per role on the Roles page. */
-const PERM_GROUPS = [
-  ['Tabs this role can open', [['tab_tasks', 'Tasks'], ['tab_reviews', 'Reviews'], ['tab_team', 'Employees']]],
-  ['Tasks', [['tasks_view_all', 'See all tasks'], ['tasks_create', 'Create and assign tasks'], ['tasks_edit_all', 'Edit any task'], ['tasks_delete', 'Delete tasks']]],
-  ['Reviews', [['reviews_view_all', 'See all reviews'], ['reviews_give', 'Give ratings and reviews']]],
-  ['Work reports', [['reports_write', 'Write own work reports'], ['reports_view_all', 'View and download everyone\u2019s reports']]]
+/* Every option in the app is a permission, grouped by tab. The Super Admin ticks them per role on the Roles page. */
+const PERM_SECTIONS = [
+  { id: 'dash', title: 'Dashboard', tab: 'tab_dashboard', items: [['dash_summary', 'Summary banner with progress ring'], ['dash_stats', 'Task numbers (total, in progress, done, overdue)'], ['dash_rating', 'Average rating box'], ['dash_quick', 'Quick action tiles'], ['dash_reports', 'My work reports section'], ['dash_team', 'Team overview table']] },
+  { id: 'tasks', title: 'Tasks', tab: 'tab_tasks', items: [['tasks_view_all', 'See everyone\u2019s tasks'], ['tasks_create', 'Create tasks (for themselves)'], ['tasks_assign_others', 'Assign tasks to other people'], ['tasks_edit_all', 'Edit any task'], ['tasks_delete', 'Delete tasks'], ['tasks_status_own', 'Change the status of their own tasks']] },
+  { id: 'reviews', title: 'Reviews', tab: 'tab_reviews', items: [['reviews_view_all', 'See everyone\u2019s reviews'], ['reviews_give', 'Give ratings and reviews (master switch)'], ['reviews_juniors', 'Review people junior to this role'], ['reviews_peers', 'Review people at the same level'], ['reviews_delete_own', 'Delete reviews they wrote'], ['reviews_delete_any', 'Delete any review']] },
+  { id: 'team', title: 'Employees', tab: 'tab_team', items: [['team_profiles', 'Open other people\u2019s profiles'], ['team_ratings', 'See ratings in the list']] },
+  { id: 'reports', title: 'Work reports', tab: null, items: [['reports_write', 'Write their own work reports'], ['reports_view_all', 'View everyone\u2019s reports'], ['reports_pdf', 'Download report PDF']] }
 ];
 const STATUS = ['To Do', 'In Progress', 'Review', 'Done', 'Blocked'], PRIO = ['Low', 'Medium', 'High', 'Urgent'], TEAMS = ['App', 'Web', 'ERP', 'Security', 'Network', 'Other'];
 const IC = {
@@ -31,7 +32,10 @@ const today = () => new Date().toISOString().slice(0, 10);
 const nm = e => (users.find(u => u.email === e) || { name: e }).name;
 const avg = e => { const r = reviews.filter(x => x.assignee === e); return r.length ? r.reduce((a, x) => a + Number(x.rating), 0) / r.length : 0; };
 const late = t => t.due && t.due < today() && t.status !== 'Done';
-const can = p => me.role === 'Super Admin' || me.perms.indexOf(p) > -1;
+/* The Super Admin can preview the app as any role (menu, dashboard and buttons follow that role). Real permissions are always enforced by the server. */
+function pvRole() { try { const n = sessionStorage.getItem('pv'); return n && roles.some(r => r.name === n) ? n : ''; } catch (e) { return ''; } }
+const can = p => { if (me.role !== 'Super Admin') return me.perms.indexOf(p) > -1; const n = pvRole(); return n ? roles.find(r => r.name === n).perms.indexOf(p) > -1 : true; };
+const isSA = () => me.role === 'Super Admin' && !pvRole();
 const val = id => $('#' + id).value;
 const sel = (id, arr, v) => '<select id="' + id + '">' + arr.map(o => '<option ' + (o === v ? 'selected' : '') + '>' + esc(o) + '</option>').join('') + '</select>';
 const usel = (id, v) => '<select id="' + id + '">' + users.filter(u => u.active).map(u => '<option value="' + esc(u.email) + '" ' + (u.email === v ? 'selected' : '') + '>' + esc(u.name) + ' (' + esc(u.role) + ')</option>').join('') + '</select>';
@@ -66,8 +70,29 @@ async function call(a, p) {
   return r;
 }
 function signOut() { try { sessionStorage.removeItem('tk'); sessionStorage.removeItem('cache'); } catch (e) {} tok = ''; location.href = 'index.html'; }
-function apply(r) { me = r.me; users = r.users; tasks = r.tasks; reviews = r.reviews; reports = r.reports; reviewable = r.reviewable; roles = r.roles || []; }
+function apply(r) {
+  me = r.me; users = r.users; tasks = r.tasks; reviews = r.reviews; reports = r.reports; reviewable = r.reviewable; roles = r.roles || [];
+  const n = me.role === 'Super Admin' ? pvRole() : '';
+  if (n) { // preview: narrow the data to what that role would see
+    const pr = roles.find(r => r.name === n), P = k => pr.perms.indexOf(k) > -1, rk = x => (roles.find(r => r.name === x) || { rank: 0 }).rank;
+    tasks = tasks.filter(x => P('tasks_view_all') || x.assignee === me.email); reviews = reviews.filter(x => P('reviews_view_all') || x.assignee === me.email); reports = reports.filter(x => P('reports_view_all') || x.email === me.email);
+    reviewable = P('reviews_give') ? users.filter(u => u.email !== me.email && u.active && u.role !== 'Super Admin' && ((rk(u.role) < pr.rank && P('reviews_juniors')) || (rk(u.role) === pr.rank && P('reviews_peers')))).map(u => u.email) : [];
+  }
+}
+function startPreview(name) { const r = roles.find(x => x.name === name); if (!r) return; try { sessionStorage.setItem('pv', name); } catch (e) {} location.href = landing({ role: name, perms: r.perms }); }
+function endPreview() { try { sessionStorage.removeItem('pv'); } catch (e) {} location.href = 'roles.html'; }
+const pvBanner = () => pvRole() ? '<div class="pvb"><span>Previewing the app as <b>' + esc(pvRole()) + '</b>. This is the menu and screens that role gets.</span><button class="s" onclick="endPreview()">Exit preview</button></div>' : '';
 function bar(on) { const b = $('#bar'); if (b) b.className = on ? 'on' : ''; }
+/* the Binary Box loader: a small cube with 0 and 1 on its faces */
+const bcube = z => '<span class="bcw" style="--s:' + (z || 40) + 'px"><span class="bcube"><i>0</i><i>1</i><i>1</i><i>0</i><i>1</i><i>0</i></span></span>';
+let lpN = 0, lpT = null;
+function loading(msg) { // top line + floating Binary Box pill (only appears if the wait is longer than a blink)
+  lpN++; clearTimeout(lpT); bar(true);
+  lpT = setTimeout(() => { const p = $('#lp'); if (p && lpN > 0) { p.innerHTML = bcube(22) + '<span>' + esc(msg || 'Working') + '</span>'; p.classList.add('on'); } }, 150);
+  return () => { lpN = Math.max(0, lpN - 1); if (!lpN) { clearTimeout(lpT); const p = $('#lp'); if (p) p.classList.remove('on'); bar(false); } };
+}
+async function adopt(st) { apply(st); try { sessionStorage.setItem('cache', JSON.stringify({ t: tok, d: st })); } catch (e) {} if (window.redraw) await window.redraw(); }
+function landing(u) { u = u || me; const P = k => u.role === 'Super Admin' || u.perms.indexOf(k) > -1; return P('tab_dashboard') ? 'dashboard.html' : P('tab_tasks') ? 'tasks.html' : P('tab_reviews') ? 'reviews.html' : P('tab_team') ? 'team.html' : 'profile.html'; }
 function toggleNav() { document.body.classList.toggle('nav-open'); }
 
 /* ---- feedback: toast, confirm, busy buttons ---- */
@@ -85,8 +110,15 @@ function ask(msg, okText, danger) {
     $('#dn').onclick = () => done(false); $('#dy').onclick = () => done(true); o.onclick = e => { if (e.target === o) done(false); }; $('#dy').focus();
   });
 }
-function busy(b, t) { const o = b.textContent; b.classList.add('load'); b.disabled = true; b.textContent = t; return () => { b.classList.remove('load'); b.disabled = false; b.textContent = o; }; }
-async function act(fn, msg) { try { await fn(); if (msg) toast(msg); await refresh(); } catch (e) { toast(e.message, 'err'); } }
+function busy(b, t) { const o = b.innerHTML; b.classList.add('load'); b.disabled = true; b.innerHTML = bcube(16) + '<span>' + esc(t) + '</span>'; return () => { b.classList.remove('load'); b.disabled = false; b.innerHTML = o; }; }
+/* Runs an action. With opt() the screen updates instantly and the server catches up in the background (the server sends back fresh data, so no second request). */
+async function act(fn, msg, opt) {
+  if (opt) { opt(); if (window.redraw) await window.redraw(); if (msg) toast(msg); }
+  const stop = loading('Syncing');
+  try { const r = await fn(); if (r && r.state) await adopt(r.state); else await refresh(); if (!opt && msg) toast(msg); }
+  catch (e) { toast(e.message, 'err'); await refresh(); }
+  finally { stop(); }
+}
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('#m')) closeM(); const d = $('#dlg'); if (d && d.classList.contains('on')) $('#dn').click(); } });
 
 /* ---- count-up + progress ring (animates once per page load) ---- */
@@ -102,18 +134,24 @@ function countUp() {
   counted = true;
 }
 
-function build(page) {
-  const nav = [['dashboard', 'Dashboard', 'dashboard']];
+function navHTML(page) {
+  const nav = [];
+  if (can('tab_dashboard')) nav.push(['dashboard', 'Dashboard', 'dashboard']);
   if (can('tab_tasks')) nav.push(['tasks', can('tasks_view_all') ? 'All tasks' : 'My tasks', 'tasks']);
   if (can('tab_reviews')) nav.push(['reviews', can('reviews_view_all') ? 'Reviews' : 'My reviews', 'reviews']);
   if (can('tab_team')) nav.push(['team', 'Employees', 'team']);
-  if (me.role === 'Super Admin') nav.push(['roles', 'Roles and access', 'shield']);
+  if (isSA()) nav.push(['roles', 'Roles and access', 'shield']);
+  return nav.map(n => (n[0] === 'roles' ? '<div class="ng">Admin</div>' : '') + '<a href="' + n[0] + '.html" class="' + (n[0] === page ? 'on' : '') + '">' + ico(n[2]) + n[1] + '</a>').join('');
+}
+/* after fresh data arrives, update the menu (and preview banner) in place if permissions changed */
+function syncNav(page) { const n = $('aside nav'); if (n) { const h = navHTML(page); if (n.innerHTML !== h) n.innerHTML = h; } const b = $('#pvbox'); if (b) b.innerHTML = pvBanner(); }
+function build(page) {
   document.body.innerHTML = '<div id="bar"></div><div class="app"><aside><div class="brand">' + logo(38) + '<div><b>Binary Box</b><small>Engineers</small></div></div>' +
-    '<nav>' + nav.map(n => (n[0] === 'roles' ? '<div class="ng">Admin</div>' : '') + '<a href="' + n[0] + '.html" class="' + (n[0] === page ? 'on' : '') + '">' + ico(n[2]) + n[1] + '</a>').join('') + '</nav>' +
+    '<nav>' + navHTML(page) + '</nav>' +
     '<div class="me"><a class="mecard" href="profile.html?e=' + encodeURIComponent(me.email) + '">' + av(me.name, 34) + '<span>' + esc(me.name) + '<small>' + esc(me.role) + '</small></span></a>' +
     '<div class="mb"><button onclick="pwForm()">Password</button><button onclick="signOut()">Sign out</button></div></div></aside><div class="scrim" onclick="toggleNav()"></div>' +
-    '<div class="content"><div class="mtop"><button onclick="toggleNav()" aria-label="Menu">' + ico('menu') + '</button>' + logo(26) + 'Binary Box Engineers</div><main id="main"></main></div></div>' +
-    '<div id="m"><div id="mb"></div></div>';
+    '<div class="content"><div id="pvbox">' + pvBanner() + '</div><div class="mtop"><button onclick="toggleNav()" aria-label="Menu">' + ico('menu') + '</button>' + logo(26) + 'Binary Box Engineers</div><main id="main"></main></div></div>' +
+    '<div id="m"><div id="mb"></div></div><div class="lp" id="lp"></div>';
   $('#m').onclick = e => { if (e.target.id === 'm') closeM(); };
   built = true;
 }
@@ -123,25 +161,28 @@ async function boot(page, render) {
   if (!tok) { location.href = 'index.html'; return; }
   const draw = async () => {
     const need = window.NEED;
-    if (need && !(need === 'sa' ? me.role === 'Super Admin' : can(need))) { $('#main').innerHTML = '<div class="box empty">You do not have access to this page. Ask the Super Admin if you need it.</div>'; return; }
+    if (need && !(need === 'sa' ? isSA() : can(need))) {
+      if (need === 'tab_dashboard' && landing() !== 'dashboard.html') { location.replace(landing()); return; }
+      $('#main').innerHTML = '<div class="box empty">You do not have access to this page. Ask the Super Admin if you need it.</div>'; return; }
     try { await render(); } catch (e) { $('#main').innerHTML = '<div class="box empty">' + esc(e.message) + '</div>'; }
   };
+  window.redraw = draw;
   window.refresh = async () => {
-    bar(true);
+    const stop = built ? loading('Syncing') : (bar(true), () => bar(false));
     try { const r = await call('init'); apply(r); try { sessionStorage.setItem('cache', JSON.stringify({ t: tok, d: r })); } catch (e) {} }
     catch (e) {
-      bar(false);
+      stop();
       if (!built) document.body.innerHTML = '<div class="login"><h2>Could not load</h2><p class="err">' + esc(e.message) + '</p><div class="end"><button class="p" onclick="location.reload()">Try again</button></div></div>';
       else toast(e.message, 'err');
       return;
     }
-    if (!built) build(page);
-    bar(false); await draw();
+    if (!built) build(page); else syncNav(page);
+    stop(); await draw();
     try { const f = sessionStorage.getItem('flash'); if (f) { sessionStorage.removeItem('flash'); toast(f); } } catch (e) {}
   };
   let c = null; try { c = JSON.parse(sessionStorage.getItem('cache') || 'null'); } catch (e) {}
   if (c && c.t === tok && c.d && c.d.me) { apply(c.d); build(page); await draw(); }
-  else document.body.innerHTML = '<div id="bar" class="on"></div><div class="splash"><span class="pulse">' + logo(56) + '</span><div class="mu">Loading your workspace</div><div class="track"><i></i></div></div>';
+  else document.body.innerHTML = '<div id="bar" class="on"></div><div class="splash">' + bcube(64) + '<div class="mu">Loading your workspace</div><div class="track"><i></i></div></div>';
   await refresh();
 }
 
@@ -152,7 +193,7 @@ function modal(h) {
 function closeM() { $('#m').classList.remove('on'); }
 async function submit(a, p, msg) {
   const b = $('#sv'), back = b ? busy(b, 'Saving...') : () => {};
-  try { await call(a, p); closeM(); toast(msg || 'Saved'); await refresh(); } catch (e) { $('#me').textContent = e.message; back(); }
+  try { const r = await call(a, p); closeM(); toast(msg || 'Saved'); if (r && r.state) await adopt(r.state); else await refresh(); } catch (e) { $('#me').textContent = e.message; back(); }
 }
 function pwForm() {
   modal('<h3>Change password</h3><label>Current password</label><input id="w1" type="password"><label>New password (8+ characters)</label><input id="w2" type="password">' +
@@ -160,17 +201,43 @@ function pwForm() {
   $('#sv').onclick = () => submit('changePw', { oldPassword: val('w1'), newPassword: val('w2') }, 'Password changed');
 }
 
+/* ---- reviews ---- */
+const RTAGS = ['Quality work', 'On time', 'Team player', 'Clear communication', 'Fast learner', 'Needs more focus', 'Missed deadlines'];
+const RLAB = ['Tap a star to rate', 'Needs improvement', 'Fair', 'Good', 'Great', 'Outstanding'];
+function revParts(c) { const m = /^\[([^\]]+)\]\s*([\s\S]*)$/.exec(c || ''); return m ? { tags: m[1].split(',').map(x => x.trim()).filter(Boolean), text: m[2] } : { tags: [], text: c || '' }; }
+/* one review as a card: who it is about, stars, the words, tags, task and who wrote it */
+function revCard(r, del) {
+  const p = revParts(r.comment), t = tasks.find(x => x.id === r.taskId), n = Number(r.rating), u = users.find(x => x.email === r.assignee) || { name: r.assignee, role: '' };
+  return '<div class="rv"><div class="rvh">' + av(u.name, 44) + '<div class="rvm"><b>' + esc(u.name) + '</b><small>' + esc(u.role) + '</small></div><div class="rvs">' + stars(n) + '<small>' + RLAB[n] + '</small></div></div>' +
+    (p.text ? '<blockquote>' + esc(p.text) + '</blockquote>' : '') +
+    (p.tags.length || t ? '<div class="rvt">' + p.tags.map(x => '<span class="tag ' + (/^(Needs|Missed)/.test(x) ? 'bad' : 'good') + '">' + esc(x) + '</span>').join('') + (t ? '<span class="tag task">Task: ' + esc(t.title.slice(0, 40)) + '</span>' : '') + '</div>' : '') +
+    '<div class="rvf2"><span>By ' + esc(nm(r.reviewer)) + ', ' + esc(String(r.createdAt).slice(0, 10)) + '</span>' + (del ? '<button class="s d" onclick="delRev(\'' + r.id + '\')">Delete</button>' : '') + '</div></div>';
+}
 /* Review form: only people you are allowed to review are listed (decided by the server) */
 function revForm(email, tid) {
   const list = users.filter(u => reviewable.indexOf(u.email) > -1);
   if (!list.length) { toast('You cannot review anyone.', 'err'); return; }
   email = email || list[0].email;
-  modal('<h3>Add review</h3><label>Person</label><select id="r1">' + list.map(u => '<option value="' + esc(u.email) + '" ' + (u.email === email ? 'selected' : '') + '>' + esc(u.name) + ' (' + esc(u.role) + ')</option>').join('') + '</select>' +
-    '<label>Related task (optional)</label><select id="r2"></select><label>Rating</label><select id="r3">' + [5, 4, 3, 2, 1].map(n => '<option value="' + n + '">' + n + ' - ' + '\u2605'.repeat(n) + '</option>').join('') + '</select>' +
-    '<label>Comment</label><textarea id="r4"></textarea><div class="end"><button onclick="closeM()">Cancel</button><button class="p" id="sv">Save review</button></div>');
+  let rate = 0; const tags = [];
+  modal('<div class="rvp"><span id="rvAv"></span><div class="rvm"><b id="rvN"></b><small id="rvR"></small></div><div class="rvavg" id="rvA"></div></div>' +
+    (list.length > 1 ? '<label>Who are you reviewing?</label><select id="r1">' + list.map(u => '<option value="' + esc(u.email) + '" ' + (u.email === email ? 'selected' : '') + '>' + esc(u.name) + ' (' + esc(u.role) + ')</option>').join('') + '</select>' : '<input type="hidden" id="r1" value="' + esc(email) + '">') +
+    '<label>Your rating</label><div class="rstars" id="rst">' + [1, 2, 3, 4, 5].map(n => '<button type="button" data-v="' + n + '" aria-label="' + n + ' star">\u2605</button>').join('') + '</div><div class="rlab" id="rlab">' + RLAB[0] + '</div>' +
+    '<label>What stood out? (optional)</label><div class="rtags" id="rtg">' + RTAGS.map(t => '<button type="button" class="tg2 ' + (/^(Needs|Missed)/.test(t) ? 'bad' : '') + '" data-t="' + esc(t) + '">' + esc(t) + '</button>').join('') + '</div>' +
+    '<label>Related task (optional)</label><select id="r2"></select>' +
+    '<label>Your feedback</label><textarea id="r4" maxlength="500" placeholder="What went well, and what could be better?"></textarea><div class="cnt" id="cnt">0 / 500</div>' +
+    '<div class="end"><button onclick="closeM()">Cancel</button><button class="p" id="sv">Submit review</button></div>');
+  const person = () => { const u = users.find(x => x.email === val('r1')) || {}, a = avg(u.email); $('#rvAv').innerHTML = av(u.name, 52); $('#rvN').textContent = u.name || ''; $('#rvR').textContent = u.role || ''; $('#rvA').innerHTML = a ? stars(a) + '<small>' + a.toFixed(1) + ' average</small>' : '<small>No reviews yet</small>'; };
   const fill = () => { $('#r2').innerHTML = '<option value="">General review</option>' + tasks.filter(t => t.assignee === val('r1')).map(t => '<option value="' + t.id + '">' + esc(t.title.slice(0, 60)) + '</option>').join(''); };
-  $('#r1').onchange = fill; fill(); if (tid) $('#r2').value = tid;
-  $('#sv').onclick = () => submit('saveReview', { assignee: val('r1'), taskId: val('r2'), rating: val('r3'), comment: val('r4') }, 'Review saved');
+  const paint = h => { document.querySelectorAll('#rst button').forEach(b => b.classList.toggle('on', +b.dataset.v <= (h || rate))); $('#rlab').textContent = RLAB[h || rate]; $('#rlab').className = 'rlab' + (h || rate ? ' v' + (h || rate) : ''); };
+  $('#r1').onchange = () => { person(); fill(); }; person(); fill(); if (tid) $('#r2').value = tid;
+  document.querySelectorAll('#rst button').forEach(b => { b.onmouseenter = () => paint(+b.dataset.v); b.onfocus = () => paint(+b.dataset.v); b.onclick = () => { rate = +b.dataset.v; paint(); }; });
+  $('#rst').onmouseleave = () => paint();
+  document.querySelectorAll('#rtg button').forEach(b => b.onclick = () => { const i = tags.indexOf(b.dataset.t); if (i < 0) tags.push(b.dataset.t); else tags.splice(i, 1); b.classList.toggle('on', i < 0); });
+  $('#r4').oninput = e => { $('#cnt').textContent = e.target.value.length + ' / 500'; };
+  $('#sv').onclick = () => {
+    if (!rate) { $('#me').textContent = 'Please choose a star rating.'; return; }
+    submit('saveReview', { assignee: val('r1'), taskId: val('r2'), rating: rate, comment: (tags.length ? '[' + tags.join(', ') + '] ' : '') + val('r4').trim() }, 'Review submitted');
+  };
 }
 
 /* ---- report document (same layout as the PDF) ---- */

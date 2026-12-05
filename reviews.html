@@ -1,22 +1,19 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Reviews - Binary Box Engineers Tracker</title>
+<title>Reviews - Binary Box Engineers</title>
 <link rel="stylesheet" href="assets/style.css"></head>
 <body>
 <script src="assets/core.js"></script>
 <script>
 window.NEED = 'tab_reviews';
+const canDel = r => can('reviews_delete_any') || (can('reviews_delete_own') && r.reviewer === me.email);
 boot('reviews', async () => {
-  let h = '<div class="bar"><h2>' + (can('reviews_view_all') ? 'Ratings and reviews' : 'Reviews about me') + '</h2>' +
-    (reviewable.length ? '<button class="p" onclick="revForm()">Add review</button>' : '') + '</div>';
-  h += reviews.length ? '<div class="box">' + reviews.slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).map(r => {
-    const t = tasks.find(x => x.id === r.taskId);
-    return '<div class="rev"><div class="bar" style="margin:0"><div>' + who(nm(r.assignee)) + ' ' + stars(Number(r.rating)) + '</div><div class="mu">' + esc(String(r.createdAt).slice(0, 10)) +
-      (me.role === 'Super Admin' || r.reviewer === me.email ? ' <button class="s d" onclick="delRev(\'' + r.id + '\')">Delete</button>' : '') + '</div></div>' +
-      (t ? '<div class="mu">Task: ' + esc(t.title) + '</div>' : '') + (r.comment ? '<div>' + esc(r.comment) + '</div>' : '') + '<div class="mu">by ' + esc(nm(r.reviewer)) + '</div></div>';
-  }).join('') + '</div>' : '<div class="box empty">No reviews yet.</div>';
+  const all = can('reviews_view_all'), n = reviews.length, a = n ? reviews.reduce((s, x) => s + Number(x.rating), 0) / n : 0, five = reviews.filter(x => Number(x.rating) >= 4).length;
+  let h = '<div class="bar"><h2>' + (all ? 'Ratings and reviews' : 'Reviews about me') + '</h2>' + (reviewable.length ? '<button class="p" onclick="revForm()">Write a review</button>' : '') + '</div>';
+  if (n) h += '<div class="stats" style="margin-bottom:18px"><div class="stat"><b>' + n + '</b><span>Reviews</span></div><div class="stat"><b>' + a.toFixed(1) + '</b><span>Average rating</span></div><div class="stat"><b>' + Math.round(five * 100 / n) + '%</b><span>Rated 4 stars or more</span></div></div>';
+  h += n ? '<div class="rvl">' + reviews.slice().sort((x, y) => (x.createdAt < y.createdAt ? 1 : -1)).map(r => revCard(r, canDel(r))).join('') + '</div>' : '<div class="box empty">No reviews yet.</div>';
   $('#main').innerHTML = h;
 });
-async function delRev(id) { if (await ask('Delete this review?', 'Delete', true)) act(() => call('delReview', { id: id }), 'Review deleted'); }
+async function delRev(id) { if (await ask('Delete this review?', 'Delete', true)) act(() => call('delReview', { id: id }), 'Review deleted', () => { reviews = reviews.filter(x => x.id !== id); }); }
 </script></body></html>

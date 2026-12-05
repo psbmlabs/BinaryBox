@@ -7,16 +7,17 @@
 <script src="assets/core.js"></script>
 <script>
 window.NEED = 'tab_team';
-const SA = () => me.role === 'Super Admin';
+const SA = () => isSA();
 const TEAM_LIST = ['App', 'Web', 'ERP', 'Security', 'Network', 'Other'];
 boot('team', async () => {
+  const pr = can('team_profiles'), rt = can('team_ratings');
   let h = '<div class="bar"><h2>Employees</h2>' + (SA() ? '<button class="p" onclick="userForm()">Add member</button>' : '') + '</div>';
   if (SA()) h += '<p class="mu">You can change roles and details here. What each role can open and do is set on the Roles and access page.</p>';
-  h += '<div class="box"><table><tr><th>Name</th><th>Employee ID</th><th>Designation</th><th>Role</th><th>Team</th><th>Rating</th><th></th></tr>' +
+  h += '<div class="box"><table><tr><th>Name</th><th>Employee ID</th><th>Designation</th><th>Role</th><th>Team</th>' + (rt ? '<th>Rating</th>' : '') + '<th></th></tr>' +
     users.map((u, i) => {
-      const r = avg(u.email);
-      return '<tr><td><a class="lk" href="profile.html?e=' + encodeURIComponent(u.email) + '">' + who(u.name) + '</a>' + (u.active ? '' : ' <span class="mu">(disabled)</span>') + '</td><td>' + esc(u.empId || '-') + '</td><td>' + esc(u.designation || '-') + '</td><td>' + esc(u.role) + '</td><td>' + esc(u.team) + '</td>' +
-        '<td>' + (r ? stars(r) + ' ' + r.toFixed(1) : '<span class="mu">-</span>') + '</td><td style="white-space:nowrap"><a class="btn s" href="profile.html?e=' + encodeURIComponent(u.email) + '">Profile</a> ' +
+      const r = avg(u.email), link = pr || u.email === me.email, href = 'profile.html?e=' + encodeURIComponent(u.email);
+      return '<tr><td>' + (link ? '<a class="lk" href="' + href + '">' + who(u.name) + '</a>' : who(u.name)) + (u.active ? '' : ' <span class="mu">(disabled)</span>') + '</td><td>' + esc(u.empId || '-') + '</td><td>' + esc(u.designation || '-') + '</td><td>' + esc(u.role) + '</td><td>' + esc(u.team) + '</td>' +
+        (rt ? '<td>' + (r ? stars(r) + ' ' + r.toFixed(1) : '<span class="mu">-</span>') + '</td>' : '') + '<td style="white-space:nowrap;text-align:right">' + (link ? '<a class="btn s" href="' + href + '">Profile</a> ' : '') +
         (reviewable.indexOf(u.email) > -1 ? '<button class="s" onclick="revForm(\'' + esc(u.email) + '\')">Review</button> ' : '') +
         (SA() ? '<button class="s" onclick="userForm(' + i + ')">Edit</button>' : '') + '</td></tr>';
     }).join('') + '</table></div>';

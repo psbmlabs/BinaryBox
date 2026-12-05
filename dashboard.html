@@ -6,6 +6,8 @@
 <body>
 <script src="assets/core.js"></script>
 <script>
+window.NEED = 'tab_dashboard';
+/* Every block on this page is its own permission, so each role gets exactly the dashboard it was given. */
 boot('dashboard', async () => {
   const c = s => tasks.filter(x => x.status === s).length, all = can('tasks_view_all');
   const rs = can('reviews_view_all') ? reviews : reviews.filter(r => r.assignee === me.email);
@@ -15,29 +17,39 @@ boot('dashboard', async () => {
   const first = me.name.split(' ').find(w => w.slice(-1) !== '.') || me.name;
   const mine = reports.filter(r => r.email === me.email).sort((x, y) => (x.createdAt < y.createdAt ? 1 : -1));
   const last = mine[0], due = !last || (Date.now() - new Date(last.createdAt).getTime()) / 864e5 > 180;
-  let h = '<section class="hero"><div><h1>' + greet + ', ' + esc(first) + '</h1><p>' + (tasks.length ? (all ? 'Across the team there are ' : 'You have ') + open + ' open task' + (open === 1 ? '' : 's') + (over ? ' and ' + over + ' overdue.' : ', none overdue.') : 'No tasks yet. They will show up here once assigned.') + '</p><span class="chipr">' + esc(me.role) + ', ' + new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) + '</span></div>' +
+  let h = '';
+  if (can('dash_summary')) h += '<section class="hero"><div><h1>' + greet + ', ' + esc(first) + '</h1><p>' + (tasks.length ? (all ? 'Across the team there are ' : 'You have ') + open + ' open task' + (open === 1 ? '' : 's') + (over ? ' and ' + over + ' overdue.' : ', none overdue.') : 'No tasks yet. They will show up here once assigned.') + '</p><span class="chipr">' + esc(me.role) + ', ' + new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) + '</span></div>' +
     '<div class="ring"><svg viewBox="0 0 104 104" width="104" height="104"><circle class="t" cx="52" cy="52" r="46"/><circle class="v" cx="52" cy="52" r="46" data-off="' + (289 * (1 - pct / 100)).toFixed(1) + '"/></svg><b><span><span data-n="' + pct + '">' + pct + '</span>%</span></b></div></section>';
-  const qa = [];
-  if (can('reports_write')) qa.push(['report-edit.html', 'doc', 'Write a report', 'Summary of your work']);
-  if (can('tab_tasks')) qa.push(['tasks.html', 'tasks', can('tasks_view_all') ? 'All tasks' : 'My tasks', open + ' open']);
-  if (reviewable.length) qa.push(['javascript:revForm()', 'reviews', 'Review someone', 'Share feedback']);
-  if (can('tab_team')) qa.push(['team.html', 'team', 'Employees', users.length + ' people']);
-  if (me.role === 'Super Admin') qa.push(['roles.html', 'shield', 'Roles and access', 'Control who sees what']);
-  if (qa.length) h += '<div class="qa">' + qa.map(x => '<a href="' + x[0] + '"><i>' + ico(x[1]) + '</i><span>' + x[2] + '<small>' + x[3] + '</small></span></a>').join('') + '</div>';
-  if (due && can('reports_write') && me.role !== 'Super Admin') h += '<div class="note">Your work summary report is due. Write a short summary of your work and submit it below.</div>';
-  h += '<div class="stats">' + [['Total tasks', tasks.length], ['In progress', c('In Progress')], ['Done', done], ['Blocked', c('Blocked')], ['Overdue', over]].map(x => '<div class="stat"><b data-n="' + x[1] + '">' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') +
-    '<div class="stat"><b' + (a ? ' data-n="' + a.toFixed(1) + '" data-d="1"' : '') + '>' + (a ? a.toFixed(1) : '-') + '</b><span>Average rating</span></div></div>';
-  const showRep = can('reports_write') || mine.length;
-  if (showRep) h += '<div class="bar"><h3 style="margin:0">My work reports</h3>' + (can('reports_write') ? '<a class="btn p" href="report-edit.html">Write report</a>' : '') + '</div>';
-  if (showRep) h += mine.length ? '<div class="box" style="margin-bottom:24px"><table><tr><th>Report</th><th>Period</th><th>Submitted</th><th></th></tr>' + mine.map(r =>
-    '<tr><td><b>' + esc(r.title) + '</b></td><td>' + esc(r.periodStart || '-') + ' to ' + esc(r.periodEnd || '-') + '</td><td>' + esc(String(r.createdAt).slice(0, 10)) + '</td><td style="white-space:nowrap;text-align:right">' +
-    '<a class="btn s" href="report.html?id=' + r.id + '">View</a> <a class="btn s" href="report.html?id=' + r.id + '&dl=1">PDF</a> <a class="btn s" href="report-edit.html?id=' + r.id + '">Edit</a> <button class="s d" onclick="delReport(\'' + r.id + '\')">Delete</button></td></tr>').join('') + '</table></div>'
-    : '<div class="box empty" style="margin-bottom:24px">No reports yet. Every 6 months or 1 year, write a short summary of your work here.</div>';
-  const ppl = users.filter(u => u.active && (all || u.email === me.email));
-  h += '<h3>' + (all ? 'Team overview' : 'My summary') + '</h3><div class="box"><table><tr><th>Name</th><th>Role</th><th>Team</th><th>Tasks</th><th>Done</th><th>Rating</th></tr>' +
-    ppl.map(u => { const m = tasks.filter(x => x.assignee === u.email), d = m.filter(x => x.status === 'Done').length, r = avg(u.email);
-      return '<tr><td>' + who(u.name) + '</td><td>' + esc(u.role) + '</td><td>' + esc(u.team) + '</td><td>' + m.length + '</td><td>' + (m.length ? Math.round(d * 100 / m.length) + '%' : '-') + '</td><td>' + (r ? stars(r) + ' ' + r.toFixed(1) : '<span class="mu">no reviews</span>') + '</td></tr>'; }).join('') + '</table></div>';
+  if (can('dash_reports') && can('reports_write') && due && !isSA()) h += '<div class="note">Your work summary report is due. Write a short summary of your work and submit it below.</div>';
+  if (can('dash_quick')) {
+    const qa = [];
+    if (can('reports_write')) qa.push(['report-edit.html', 'doc', 'Write a report', 'Summary of your work']);
+    if (can('tab_tasks')) qa.push(['tasks.html', 'tasks', all ? 'All tasks' : 'My tasks', open + ' open']);
+    if (reviewable.length) qa.push(['javascript:revForm()', 'reviews', 'Write a review', 'Share feedback']);
+    if (can('tab_team')) qa.push(['team.html', 'team', 'Employees', users.length + ' people']);
+    if (isSA()) qa.push(['roles.html', 'shield', 'Roles and access', 'Control who sees what']);
+    if (qa.length) h += '<div class="qa">' + qa.map(x => '<a href="' + x[0] + '"><i>' + ico(x[1]) + '</i><span>' + x[2] + '<small>' + x[3] + '</small></span></a>').join('') + '</div>';
+  }
+  const st = [];
+  if (can('dash_stats')) st.push(['Total tasks', tasks.length], ['In progress', c('In Progress')], ['Done', done], ['Blocked', c('Blocked')], ['Overdue', over]);
+  if (st.length || can('dash_rating')) h += '<div class="stats">' + st.map(x => '<div class="stat"><b data-n="' + x[1] + '">' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') +
+    (can('dash_rating') ? '<div class="stat"><b' + (a ? ' data-n="' + a.toFixed(1) + '" data-d="1"' : '') + '>' + (a ? a.toFixed(1) : '-') + '</b><span>Average rating</span></div>' : '') + '</div>';
+  if (can('dash_reports') && (can('reports_write') || mine.length)) {
+    h += '<div class="bar"><h3 style="margin:0">My work reports</h3>' + (can('reports_write') ? '<a class="btn p" href="report-edit.html">Write report</a>' : '') + '</div>';
+    h += mine.length ? '<div class="box" style="margin-bottom:24px"><table><tr><th>Report</th><th>Period</th><th>Submitted</th><th></th></tr>' + mine.map(r =>
+      '<tr><td><b>' + esc(r.title) + '</b></td><td>' + esc(r.periodStart || '-') + ' to ' + esc(r.periodEnd || '-') + '</td><td>' + esc(String(r.createdAt).slice(0, 10)) + '</td><td style="white-space:nowrap;text-align:right">' +
+      '<a class="btn s" href="report.html?id=' + r.id + '">View</a>' + (can('reports_pdf') ? ' <a class="btn s" href="report.html?id=' + r.id + '&dl=1">PDF</a>' : '') +
+      (can('reports_write') ? ' <a class="btn s" href="report-edit.html?id=' + r.id + '">Edit</a> <button class="s d" onclick="delReport(\'' + r.id + '\')">Delete</button>' : '') + '</td></tr>').join('') + '</table></div>'
+      : '<div class="box empty" style="margin-bottom:24px">No reports yet. Every 6 months or 1 year, write a short summary of your work here.</div>';
+  }
+  if (can('dash_team')) {
+    const ppl = users.filter(u => u.active && (all || u.email === me.email)), rt = can('team_ratings') || true;
+    h += '<h3>' + (all ? 'Team overview' : 'My summary') + '</h3><div class="box"><table><tr><th>Name</th><th>Role</th><th>Team</th><th>Tasks</th><th>Done</th><th>Rating</th></tr>' +
+      ppl.map(u => { const m = tasks.filter(x => x.assignee === u.email), d = m.filter(x => x.status === 'Done').length, r = avg(u.email);
+        return '<tr><td>' + who(u.name) + '</td><td>' + esc(u.role) + '</td><td>' + esc(u.team) + '</td><td>' + m.length + '</td><td>' + (m.length ? Math.round(d * 100 / m.length) + '%' : '-') + '</td><td>' + (r ? stars(r) + ' ' + r.toFixed(1) : '<span class="mu">no reviews</span>') + '</td></tr>'; }).join('') + '</table></div>';
+  }
+  if (!h) h = '<div class="box empty">Your dashboard has nothing switched on yet. Ask the Super Admin to give your role access.</div>';
   $('#main').innerHTML = h; countUp();
 });
-async function delReport(id) { if (await ask('Delete this report?', 'Delete', true)) act(() => call('delReport', { id: id }), 'Report deleted'); }
+async function delReport(id) { if (await ask('Delete this report?', 'Delete', true)) act(() => call('delReport', { id: id }), 'Report deleted', () => { reports = reports.filter(x => x.id !== id); }); }
 </script></body></html>

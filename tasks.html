@@ -17,7 +17,7 @@ boot('tasks', async () => {
     (can('tasks_create') ? '<button class="p" onclick="taskForm()">New task</button>' : '') + '</div>';
   h += l.length ? '<div class="box"><table><tr><th>Task</th>' + (all ? '<th>Assignee</th>' : '') + '<th>Priority</th><th>Status</th><th>Due</th><th></th></tr>' +
     l.map(x => {
-      const ed = can('tasks_edit_all') || x.assignee === me.email;
+      const ed = can('tasks_edit_all') || (x.assignee === me.email && can('tasks_status_own'));
       return '<tr><td>' + esc(x.title) + (x.description ? '<div class="mu">' + esc(x.description) + '</div>' : '') + '</td>' + (all ? '<td>' + who(nm(x.assignee)) + '</td>' : '') +
         '<td><span class="pill ' + cls(x.priority) + '">' + esc(x.priority) + '</span></td><td>' +
         (ed ? '<select style="width:auto" onchange="setStatus(\'' + x.id + '\',this.value)">' + STATUS.map(s => '<option ' + (x.status === s ? 'selected' : '') + '>' + s + '</option>').join('') + '</select>' : '<span class="pill ' + cls(x.status) + '">' + esc(x.status) + '</span>') +
@@ -32,14 +32,16 @@ boot('tasks', async () => {
   if ($('#fu')) $('#fu').onchange = e => { f.u = e.target.value; refresh(); };
 });
 function taskForm(id) {
-  const t = tasks.find(x => x.id === id) || { status: 'To Do', priority: 'Medium' };
+  const t = tasks.find(x => x.id === id) || { status: 'To Do', priority: 'Medium', assignee: me.email };
+  const any = isSA() || can('tasks_assign_others'), pick = users.filter(u => u.active && (any || u.email === me.email || u.email === t.assignee));
   modal('<h3>' + (id ? 'Edit task' : 'New task') + '</h3><label>Title</label><input id="t1" value="' + esc(t.title) + '"><label>Description</label><textarea id="t2">' + esc(t.description) + '</textarea>' +
-    '<label>Assign to</label>' + usel('t3', t.assignee) + '<div class="row"><div><label>Priority</label>' + sel('t4', PRIO, t.priority) + '</div><div><label>Status</label>' + sel('t5', STATUS, t.status) + '</div></div>' +
+    '<label>Assign to' + (any ? '' : ' <span class="mu">(you can only assign tasks to yourself)</span>') + '</label><select id="t3"' + (pick.length < 2 ? ' disabled' : '') + '>' + pick.map(u => '<option value="' + esc(u.email) + '" ' + (u.email === t.assignee ? 'selected' : '') + '>' + esc(u.email === me.email ? u.name + ' (me)' : u.name + ' (' + u.role + ')') + '</option>').join('') + '</select>' + '<div class="row"><div><label>Priority</label>' + sel('t4', PRIO, t.priority) + '</div><div><label>Status</label>' + sel('t5', STATUS, t.status) + '</div></div>' +
     '<label>Due date</label><input id="t6" type="date" value="' + esc(t.due) + '"><div class="end"><button onclick="closeM()">Cancel</button><button class="p" id="sv">Save task</button></div>');
   $('#sv').onclick = () => { if (!val('t1').trim()) { $('#me').textContent = 'Title is required.'; return; } submit('saveTask', { id: id, title: val('t1'), description: val('t2'), assignee: val('t3'), priority: val('t4'), status: val('t5'), due: val('t6') }); };
 }
 async function setStatus(id, s) {
-  try { await call('saveTask', Object.assign({}, tasks.find(x => x.id === id), { status: s })); toast('Status updated'); await refresh(); } catch (e) { toast(e.message, 'err'); refresh(); }
+  const t = tasks.find(x => x.id === id);
+  act(() => call('saveTask', Object.assign({}, t, { status: s })), 'Status updated', () => { t.status = s; });
 }
-async function delTask(id) { if (await ask('Delete this task?', 'Delete', true)) act(() => call('delTask', { id: id }), 'Task deleted'); }
+async function delTask(id) { if (await ask('Delete this task?', 'Delete', true)) act(() => call('delTask', { id: id }), 'Task deleted', () => { tasks = tasks.filter(x => x.id !== id); }); }
 </script></body></html>

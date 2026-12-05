@@ -16,8 +16,8 @@ boot('dashboard', async () => {
   const u = users.find(x => x.email === r.email) || { name: r.email };
   cur = { r: r, u: u };
   $('#main').innerHTML = '<div class="bar"><a class="btn" href="javascript:history.back()">Back</a><div>' + (r.email === me.email ? '<a class="btn" href="report-edit.html?id=' + r.id + '">Edit</a>' : '') +
-    '<button onclick="window.print()">Print</button><button class="p" id="dl" onclick="dl()">Download PDF</button></div></div><div id="doc" class="dcs">' + docHTML(r, u) + '</div>';
-  if (autoDl) { autoDl = false; setTimeout(dl, 300); }
+    (can('reports_pdf') ? '<button onclick="window.print()">Print</button><button class="p" id="dl" onclick="dl()">Download PDF</button>' : '') + '</div></div><div id="doc" class="dcs">' + docHTML(r, u) + '</div>';
+  if (autoDl && can('reports_pdf')) { autoDl = false; setTimeout(dl, 300); }
 });
 function dl() {
   const name = (cur.u.name + ' - ' + cur.r.title).replace(/[^\w .-]+/g, '') + '.pdf';
