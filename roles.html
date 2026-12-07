@@ -46,7 +46,7 @@ boot('roles', async () => {
 });
 /* live look at the side menu this role will get, so every switch shows its effect straight away */
 function menuPrev() {
-  const P = k => D.perms.indexOf(k) > -1, it = [['Dashboard', 'dashboard', true], [P('tasks_view_all') ? 'All tasks' : 'My tasks', 'tasks', P('tab_tasks')], [P('reviews_view_all') ? 'Reviews' : 'My reviews', 'reviews', P('tab_reviews')], ['Employees', 'team', P('tab_team')]];
+  const P = k => D.perms.indexOf(k) > -1, it = [['Dashboard', 'dashboard', true], ['Projects', 'projects', P('tab_projects')], [P('tasks_view_all') ? 'All tasks' : 'My tasks', 'tasks', P('tab_tasks')], [P('reviews_view_all') ? 'Reviews' : 'My reviews', 'reviews', P('tab_reviews')], ['Employees', 'team', P('tab_team')]];
   $('#mp').innerHTML = '<span class="mph">Side menu for this role</span>' + it.map(i => '<span class="mc' + (i[2] ? '' : ' off') + '">' + ico(i[1]) + i[0] + '</span>').join('');
 }
 function mark() { const b = $("#sv"); if (b) b.disabled = norm(D) === norm(roles.find(r => r.name === cur)); }

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Projects - Binary Box Engineers</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="favicon.ico" sizes="any"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="manifest" href="assets/site.webmanifest"><meta name="theme-color" content="#0a0f1e">
+<link rel="stylesheet" href="assets/style.css"></head>
+<body>
+<script src="assets/core.js"></script>
+<script>
+window.NEED = 'tab_projects';
+const PF = { q: '', s: 'active' };
+boot('projects', async () => {
+  const canC = can('projects_create'), canE = can('projects_edit'), canA = can('projects_assign'), canD = can('projects_delete');
+  const l = projectList.filter(p => (PF.s === 'all' || (PF.s === 'active' ? p.active : !p.active)) && (!PF.q || (p.name + ' ' + p.description).toLowerCase().includes(PF.q.toLowerCase())));
+  const nA = projectList.filter(p => p.active).length, nX = projectList.length - nA;
+  let h = '<div class="bar"><div><h2>Projects</h2></div>' + (canC ? '<button class="p" onclick="projForm()">New project</button>' : '') + '</div>' +
+    '<div class="chips" style="margin-bottom:12px">' + [['active', 'Active', nA], ['archived', 'Archived', nX], ['all', 'All', projectList.length]].filter(c => c[0] !== 'archived' || nX).map(c => '<button class="chip' + (PF.s === c[0] ? ' on' : '') + '" data-s="' + c[0] + '">' + c[1] + '<b>' + c[2] + '</b></button>').join('') + '</div>' +
+    '<div class="fl2" style="margin-top:0"><div class="qi"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="pq" placeholder="Search projects" value="' + esc(PF.q) + '"></div></div>';
+  h += l.length ? '<div class="pj-grid">' + l.map((p, i) => card(p, i, canE, canA, canD)).join('') + '</div>' : '<div class="box empty">' + (projectList.length ? 'No projects match.' : (canC ? 'No projects yet. Create the first one.' : 'No projects have been shared with you yet.')) + '</div>';
+  $('#main').innerHTML = h;
+  document.querySelectorAll('.chip').forEach(c => c.onclick = () => { PF.s = c.dataset.s; window.redraw(); });
+  $('#pq').oninput = e => { PF.q = e.target.value; const p = e.target.selectionStart; window.redraw().then(() => { const i = $('#pq'); i.focus(); i.setSelectionRange(p, p); }); };
+});
+function card(p, i, canE, canA, canD) {
+  const pct = p.total ? Math.round(p.done * 100 / p.total) : 0, idx = projectList.indexOf(p), mem = p.members.map(e => nm(e));
+  return '<div class="pc' + (p.active ? '' : ' off') + '"><div class="pch"><span class="pi" style="background:linear-gradient(135deg,hsl(' + hue(p.name) + ' 65% 48%),hsl(' + ((hue(p.name) + 40) % 360) + ' 70% 55%))">' + ico('projects') + '</span><div><b>' + esc(p.name) + '</b><span class="pill ' + (p.active ? 'Done' : 'To-Do') + '">' + (p.active ? 'Active' : 'Archived') + '</span></div></div>' +
+    '<p>' + (p.description ? esc(p.description) : '<span style="opacity:.6">No description</span>') + '</p>' +
+    '<div><div class="pbar"><i style="width:' + pct + '%"></i></div></div><div class="pst"><span>' + p.done + ' of ' + p.total + ' task' + (p.total === 1 ? '' : 's') + ' done</span><span>' + pct + '%</span></div>' +
+    '<div class="pm">' + (mem.length ? mem.slice(0, 5).map(n => av(n)).join('') + (mem.length > 5 ? '<span class="more2">+' + (mem.length - 5) + '</span>' : '') + '<span class="more2">' + mem.length + (mem.length === 1 ? ' person' : ' people') + '</span>' : '<span class="open">Open to everyone</span>') + '</div>' +
+    '<div class="pa">' + (can('tab_tasks') ? '<a class="btn s" href="tasks.html?p=' + encodeURIComponent(p.name) + '">View tasks</a>' : '') + (canE || canA ? '<button class="s" onclick="projForm(' + idx + ')">' + (canE ? 'Edit' : 'Members') + '</button>' : '') +
+    (canE ? '<button class="s" onclick="toggleProj(' + idx + ')">' + (p.active ? 'Archive' : 'Restore') + '</button>' : '') + (canD ? '<button class="s d" onclick="delProj(' + idx + ')">Delete</button>' : '') + '</div></div>';
+}
+function projForm(i) {
+  const p = i === undefined ? { name: '', description: '', active: true, members: [] } : projectList[i], isNew = i === undefined, canE = isNew || can('projects_edit'), canA = can('projects_assign');
+  modal('<h3>' + (isNew ? 'New project' : canE ? 'Edit project' : 'Project members') + '</h3><label>Project name</label><input id="j1" value="' + esc(p.name) + '"' + (canE ? '' : ' disabled') + ' placeholder="e.g. PaiFast Merchant">' +
+    '<label>Description <span class="mu">(optional)</span></label><textarea id="j2"' + (canE ? '' : ' disabled') + ' placeholder="What is this project about?">' + esc(p.description) + '</textarea>' +
+    (canA ? '<label>Assign people <span class="mu">(leave empty to open it to everyone)</span></label><div class="qi" style="margin-top:6px"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="j4" placeholder="Search people" style="height:40px"></div><div class="mlist" id="jl">' +
+      users.filter(u => u.active).map(u => '<label class="ck" data-n="' + esc((u.name + ' ' + u.role).toLowerCase()) + '"><input type="checkbox" class="jm" value="' + esc(u.email) + '"' + (p.members.indexOf(u.email) > -1 ? ' checked' : '') + '><span class="who">' + av(u.name) + '<span>' + esc(u.name) + '<small>' + esc(u.role) + '</small></span></span></label>').join('') + '</div><div class="mu" id="jc" style="margin-top:4px"></div>' : '') +
+    (canE && !isNew ? '<label class="ck" style="margin-top:12px"><input type="checkbox" id="j3"' + (p.active ? ' checked' : '') + '> Active (archived projects are hidden from the task form)</label>' : '') +
+    '<div class="end"><button onclick="closeM()">Cancel</button><button class="p" id="sv">' + (isNew ? 'Create project' : 'Save') + '</button></div>');
+  const cnt = () => { const n = document.querySelectorAll('.jm:checked').length; if ($('#jc')) $('#jc').textContent = n ? n + ' selected. Only these people (and roles that see all projects) can use this project.' : 'Nobody selected: everyone can use this project.'; };
+  if (canA) { cnt(); document.querySelectorAll('.jm').forEach(c => c.onchange = cnt); $('#j4').oninput = e => { const q = e.target.value.toLowerCase(); document.querySelectorAll('#jl label').forEach(l => { l.style.display = l.dataset.n.includes(q) ? '' : 'none'; }); }; }
+  $('#sv').onclick = () => { if (!val('j1').trim()) { $('#me').textContent = 'Project name is required.'; return; }
+    submit('saveProject', { prev: isNew ? '' : p.name, name: val('j1'), description: val('j2'), active: $('#j3') ? $('#j3').checked : p.active, members: canA ? Array.from(document.querySelectorAll('.jm:checked')).map(c => c.value) : p.members }, isNew ? 'Project created' : 'Project saved'); };
+}
+function toggleProj(i) { const p = projectList[i]; act(() => call('saveProject', { prev: p.name, name: p.name, description: p.description, active: !p.active, members: p.members }), p.active ? 'Project archived' : 'Project restored', () => { p.active = !p.active; }); }
+async function delProj(i) { const p = projectList[i]; if (await ask('Delete "' + p.name + '"? Its tasks keep the project name.', 'Delete', true)) act(() => call('delProject', { name: p.name }), 'Project deleted', () => { projectList = projectList.filter(x => x.name !== p.name); }); }
+</script></body></html>

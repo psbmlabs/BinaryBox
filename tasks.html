@@ -8,7 +8,7 @@
 <script src="assets/core.js"></script>
 <script>
 window.NEED = 'tab_tasks';
-const f = { q: '', s: '', u: new URLSearchParams(location.search).get('u') || '', p: '', from: '', to: '', n: 10 };
+const f = { q: '', s: '', u: new URLSearchParams(location.search).get('u') || '', p: new URLSearchParams(location.search).get('p') || '', from: '', to: '', n: 10 };
 const PAGE = 10;
 const sv = (d, z) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" width="' + (z || 15) + '" height="' + (z || 15) + '">' + d + '</svg>';
 const I = { search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', pen: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>', trash: '<path d="M5 7h14M10 11v6M14 11v6M7 7l1 13h8l1-13M9 7V4h6v3"/>', play: '<path d="M7 5l12 7-12 7z"/>', pause: '<path d="M8 5v14M16 5v14"/>', check: '<path d="M5 12l5 5 9-10"/>', undo: '<path d="M4 9h11a5 5 0 010 10H8M4 9l4-4M4 9l4 4"/>', clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/>', cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>', flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>' };
@@ -85,7 +85,7 @@ function taskForm(id) {
   const any = isSA() || can('tasks_assign_others'), pick = users.filter(u => u.active && (any || u.email === me.email || u.email === t.assignee)), pj = projects.indexOf(t.project) < 0 && t.project ? [t.project].concat(projects) : projects;
   modal('<h3>' + (id ? 'Edit task' : 'New task') + '</h3><label>Title</label><input id="t1" value="' + esc(t.title) + '">' +
     (pj.length ? '<label>Project</label><select id="t7"><option value="">Select project</option>' + pj.map(p => '<option ' + (p === t.project ? 'selected' : '') + '>' + esc(p) + '</option>').join('') + '</select>' : '') +
-    '<label>Description</label><textarea id="t2">' + esc(t.description) + '</textarea>' +
+    '<label>Description <span class="mu">(optional)</span></label><textarea id="t2" placeholder="Add more detail if it helps">' + esc(t.description) + '</textarea>' +
     '<label>Assign to' + (any ? '' : ' <span class="mu">(you can only assign tasks to yourself)</span>') + '</label><select id="t3" data-people' + (pick.length < 2 ? ' disabled' : '') + '>' + pick.map(u => '<option value="' + esc(u.email) + '" ' + (u.email === t.assignee ? 'selected' : '') + '>' + esc(u.email === me.email ? u.name + ' (me)' : u.name + ' (' + u.role + ')') + '</option>').join('') + '</select>' +
     '<div class="row"><div><label>Priority</label>' + sel('t4', PRIO, t.priority) + '</div><div><label>Status</label>' + sel('t5', STATUS, t.status) + '</div></div>' +
     '<label>Due date</label><input id="t6" type="date" value="' + esc(t.due) + '"><div class="end"><button onclick="closeM()">Cancel</button><button class="p" id="sv">Save task</button></div>');
