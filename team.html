@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Employees - Binary Box Engineers</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="favicon.ico" sizes="any"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="manifest" href="assets/site.webmanifest"><meta name="theme-color" content="#0a0f1e">
 <link rel="stylesheet" href="assets/style.css"></head>
 <body>
 <script src="assets/core.js"></script>
@@ -18,7 +19,7 @@ boot('team', async () => {
       const r = avg(u.email), link = pr || u.email === me.email, href = 'profile.html?e=' + encodeURIComponent(u.email);
       return '<tr><td>' + (link ? '<a class="lk" href="' + href + '">' + who(u.name) + '</a>' : who(u.name)) + (u.active ? '' : ' <span class="mu">(disabled)</span>') + '</td><td>' + esc(u.empId || '-') + '</td><td>' + esc(u.designation || '-') + '</td><td>' + esc(u.role) + '</td><td>' + esc(u.team) + '</td>' +
         (rt ? '<td>' + (r ? stars(r) + ' ' + r.toFixed(1) : '<span class="mu">-</span>') + '</td>' : '') + '<td style="white-space:nowrap;text-align:right">' + (link ? '<a class="btn s" href="' + href + '">Profile</a> ' : '') +
-        (reviewable.indexOf(u.email) > -1 ? '<button class="s" onclick="revForm(\'' + esc(u.email) + '\')">Review</button> ' : '') +
+        (can('tab_tasks') && can('tasks_view_all') ? '<a class="btn s" href="tasks.html?u=' + encodeURIComponent(u.email) + '">Tasks</a> ' : '') + (reviewable.indexOf(u.email) > -1 ? '<button class="s" onclick="revForm(\'' + esc(u.email) + '\')">Review</button> ' : '') +
         (SA() ? '<button class="s" onclick="userForm(' + i + ')">Edit</button>' : '') + '</td></tr>';
     }).join('') + '</table></div>';
   $('#main').innerHTML = h;

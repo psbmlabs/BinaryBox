@@ -3,7 +3,7 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbzaaduDIQ5m4KKRomi1Zf4d
 
 /* Every option in the app is a permission, grouped by tab. The Super Admin ticks them per role on the Roles page. */
 const PERM_SECTIONS = [
-  { id: 'dash', title: 'Dashboard', tab: 'tab_dashboard', items: [['dash_summary', 'Summary banner with progress ring'], ['dash_stats', 'Task numbers (total, in progress, done, overdue)'], ['dash_rating', 'Average rating box'], ['dash_quick', 'Quick action tiles'], ['dash_reports', 'My work reports section'], ['dash_team', 'Team overview table']] },
+  { id: 'dash', title: 'Dashboard', tab: null, items: [['dash_summary', 'Summary banner with progress ring'], ['dash_stats', 'Task numbers (total, in progress, done, overdue)'], ['dash_rating', 'Average rating box'], ['dash_quick', 'Quick action tiles'], ['dash_reports', 'My work reports section'], ['dash_team', 'Team overview table']] },
   { id: 'tasks', title: 'Tasks', tab: 'tab_tasks', items: [['tasks_view_all', 'See everyone\u2019s tasks'], ['tasks_create', 'Create tasks (for themselves)'], ['tasks_assign_others', 'Assign tasks to other people'], ['tasks_edit_all', 'Edit any task'], ['tasks_delete', 'Delete tasks'], ['tasks_status_own', 'Change the status of their own tasks']] },
   { id: 'reviews', title: 'Reviews', tab: 'tab_reviews', items: [['reviews_view_all', 'See everyone\u2019s reviews'], ['reviews_give', 'Give ratings and reviews (master switch)'], ['reviews_juniors', 'Review people junior to this role'], ['reviews_peers', 'Review people at the same level'], ['reviews_delete_own', 'Delete reviews they wrote'], ['reviews_delete_any', 'Delete any review']] },
   { id: 'team', title: 'Employees', tab: 'tab_team', items: [['team_profiles', 'Open other people\u2019s profiles'], ['team_ratings', 'See ratings in the list']] },
@@ -20,7 +20,7 @@ const IC = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>'
 };
 
-let tok = '', me = null, tasks = [], users = [], reviews = [], reports = [], reviewable = [], roles = [], built = false, counted = false;
+let tok = '', me = null, tasks = [], users = [], reviews = [], reports = [], reviewable = [], roles = [], projects = [], built = false, counted = false;
 try { tok = sessionStorage.getItem('tk') || ''; } catch (e) {}
 
 const $ = s => document.querySelector(s);
@@ -34,11 +34,11 @@ const avg = e => { const r = reviews.filter(x => x.assignee === e); return r.len
 const late = t => t.due && t.due < today() && t.status !== 'Done';
 /* The Super Admin can preview the app as any role (menu, dashboard and buttons follow that role). Real permissions are always enforced by the server. */
 function pvRole() { try { const n = sessionStorage.getItem('pv'); return n && roles.some(r => r.name === n) ? n : ''; } catch (e) { return ''; } }
-const can = p => { if (me.role !== 'Super Admin') return me.perms.indexOf(p) > -1; const n = pvRole(); return n ? roles.find(r => r.name === n).perms.indexOf(p) > -1 : true; };
+const can = p => { if (p === 'tab_dashboard') return true; /* the Dashboard menu is always visible; its blocks have their own switches */ if (me.role !== 'Super Admin') return me.perms.indexOf(p) > -1; const n = pvRole(); return n ? roles.find(r => r.name === n).perms.indexOf(p) > -1 : true; };
 const isSA = () => me.role === 'Super Admin' && !pvRole();
 const val = id => $('#' + id).value;
 const sel = (id, arr, v) => '<select id="' + id + '">' + arr.map(o => '<option ' + (o === v ? 'selected' : '') + '>' + esc(o) + '</option>').join('') + '</select>';
-const usel = (id, v) => '<select id="' + id + '">' + users.filter(u => u.active).map(u => '<option value="' + esc(u.email) + '" ' + (u.email === v ? 'selected' : '') + '>' + esc(u.name) + ' (' + esc(u.role) + ')</option>').join('') + '</select>';
+const usel = (id, v) => '<select id="' + id + '" data-people>' + users.filter(u => u.active).map(u => '<option value="' + esc(u.email) + '" ' + (u.email === v ? 'selected' : '') + '>' + esc(u.name) + ' (' + esc(u.role) + ')</option>').join('') + '</select>';
 const hue = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 const av = (n, z) => { const p = String(n || '?').trim().split(/\s+/), i = ((p[0] || '?')[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase();
   return '<span class="av" style="background:hsl(' + hue(n) + ' 48% 42%)' + (z ? ';width:' + z + 'px;height:' + z + 'px;font-size:' + Math.round(z * .38) + 'px' : '') + '">' + esc(i) + '</span>'; };
@@ -71,7 +71,7 @@ async function call(a, p) {
 }
 function signOut() { try { sessionStorage.removeItem('tk'); sessionStorage.removeItem('cache'); } catch (e) {} tok = ''; location.href = 'index.html'; }
 function apply(r) {
-  me = r.me; users = r.users; tasks = r.tasks; reviews = r.reviews; reports = r.reports; reviewable = r.reviewable; roles = r.roles || [];
+  me = r.me; users = r.users; tasks = r.tasks; reviews = r.reviews; reports = r.reports; reviewable = r.reviewable; roles = r.roles || []; projects = r.projects || [];
   const n = me.role === 'Super Admin' ? pvRole() : '';
   if (n) { // preview: narrow the data to what that role would see
     const pr = roles.find(r => r.name === n), P = k => pr.perms.indexOf(k) > -1, rk = x => (roles.find(r => r.name === x) || { rank: 0 }).rank;
@@ -296,3 +296,74 @@ const isHTML = b => /^\s*<(p|h[1-6]|ol|ul|div|blockquote|pre|br|table|hr)[\s>\/]
 const secsHTML = secs => secs.map(s => '<div class="rbar" data-tone="black">' + esc(s.h) + '</div><ol>' + s.items.map(i => '<li><p>' + esc(i) + '</p></li>').join('') + '</ol>').join('');
 /* old reports were saved as "## heading + lines"; they are converted on the fly */
 function bodyHTML(b) { return isHTML(b) ? safeHTML(b) : secsHTML(parseBody(b)); }
+
+
+/* ===================== premium dropdown =====================
+   Every <select> is upgraded automatically: a styled button + a floating menu (search for long lists, avatars for people,
+   keyboard control). The real <select> stays in the page, so value / onchange / oninput keep working everywhere. */
+(function () {
+  const protoVal = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+  let openDD = null;
+  const ICH = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
+  const ICK = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>';
+  const split = t => { const m = /^(.*?)\s*\(([^()]+)\)$/.exec(t); return m ? { main: m[1], sub: m[2] } : { main: t, sub: '' }; };
+  function closeDD() { if (openDD) { openDD.close(); openDD = null; } }
+  function upgrade(sel) {
+    if (sel.dataset.dd || sel.multiple) return; sel.dataset.dd = '1';
+    const people = sel.hasAttribute('data-people'), w = document.createElement('div'), btn = document.createElement('button');
+    w.className = 'dd'; btn.type = 'button'; btn.className = 'ddb'; btn.setAttribute('aria-haspopup', 'listbox');
+    sel.parentNode.insertBefore(w, sel); w.appendChild(btn); w.appendChild(sel); sel.classList.add('ddn');
+    let menu = null, items = [], act = -1, q = '';
+    const opts = () => Array.from(sel.options);
+    const paint = () => {
+      const o = sel.options[sel.selectedIndex], t = o ? o.textContent : '', p = split(t);
+      btn.innerHTML = (people && o && o.value ? av(p.main, 22) : '') + '<span class="ddl">' + esc(p.main || 'Select') + (p.sub ? '<small>' + esc(p.sub) + '</small>' : '') + '</span>' + ICH;
+      btn.disabled = sel.disabled; btn.className = 'ddb' + (o && o.value === '' ? ' ph' : '') + (/^(To Do|In Progress|Review|Done|Blocked|Low|Medium|High|Urgent)$/.test(t) ? ' ' + cls(t) : '');
+    };
+    Object.defineProperty(sel, 'value', { get() { return protoVal.get.call(this); }, set(v) { protoVal.set.call(this, v); paint(); } });
+    new MutationObserver(paint).observe(sel, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+    const choose = v => { protoVal.set.call(sel, v); paint(); sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true })); };
+    const draw = () => {
+      const list = opts().filter(o => !q || o.textContent.toLowerCase().indexOf(q) > -1); items = list;
+      menu.querySelector('.ddo').innerHTML = list.length ? list.map((o, i) => { const p = split(o.textContent), on = o.value === sel.value;
+        return '<div class="ddi' + (on ? ' on' : '') + (i === act ? ' hot' : '') + (o.disabled ? ' dis' : '') + '" role="option" data-i="' + i + '">' + (people && o.value ? av(p.main, 26) : '') + '<span class="ddt">' + esc(p.main || o.textContent) + (p.sub ? '<small>' + esc(p.sub) + '</small>' : '') + '</span>' + (on ? ICK : '') + '</div>'; }).join('') : '<div class="ddx">Nothing found</div>';
+    };
+    const place = () => { const r = btn.getBoundingClientRect(), h = menu.offsetHeight, up = r.bottom + h + 12 > innerHeight && r.top > h; menu.style.minWidth = Math.max(r.width, 190) + 'px'; menu.style.left = Math.min(r.left, innerWidth - menu.offsetWidth - 8) + 'px'; menu.style.top = (up ? r.top - h - 6 : r.bottom + 6) + 'px'; menu.classList.toggle('up', up); };
+    const open = () => {
+      if (sel.disabled || openDD && openDD.sel === sel) return; closeDD();
+      menu = document.createElement('div'); menu.className = 'ddm'; menu.setAttribute('role', 'listbox');
+      menu.innerHTML = (opts().length > 7 ? '<div class="dds"><input type="text" placeholder="Search..." aria-label="Search"></div>' : '') + '<div class="ddo"></div>';
+      document.body.appendChild(menu); q = ''; act = Math.max(0, opts().findIndex(o => o.value === sel.value)); draw(); place(); btn.classList.add('open');
+      const so = menu.querySelector('.ddo'), hot = so.querySelector('.hot') || so.querySelector('.on'); if (hot) hot.scrollIntoView({ block: 'nearest' });
+      const inp = menu.querySelector('input'); if (inp) { inp.focus(); inp.oninput = () => { q = inp.value.toLowerCase(); act = 0; draw(); place(); }; }
+      menu.onmousedown = e => e.preventDefault();
+      menu.onclick = e => { const it = e.target.closest('.ddi'); if (!it || it.classList.contains('dis')) return; const o = items[+it.dataset.i]; closeDD(); choose(o.value); btn.focus(); };
+      menu.onmousemove = e => { const it = e.target.closest('.ddi'); if (it) { const i = +it.dataset.i; if (i !== act) { act = i; menu.querySelectorAll('.ddi').forEach((n, k) => n.classList.toggle('hot', k === i)); } } };
+      openDD = { sel: sel, menu: menu, close() { btn.classList.remove('open'); menu.classList.add('out'); const m = menu; setTimeout(() => m.remove(), 120); } };
+    };
+    const key = e => {
+      if (!openDD || openDD.sel !== sel) { if (['ArrowDown', 'ArrowUp', 'Enter', ' '].indexOf(e.key) > -1) { e.preventDefault(); open(); } return; }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeDD(); btn.focus(); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!items.length) return; act = (act + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; menu.querySelectorAll('.ddi').forEach((n, k) => n.classList.toggle('hot', k === act)); const h = menu.querySelector('.ddi.hot'); if (h) h.scrollIntoView({ block: 'nearest' }); }
+      else if (e.key === 'Enter') { e.preventDefault(); const o = items[act]; if (o && !o.disabled) { closeDD(); choose(o.value); btn.focus(); } }
+      else if (e.key === 'Tab') closeDD();
+    };
+    btn.onclick = () => (openDD && openDD.sel === sel ? closeDD() : open()); btn.onkeydown = key;
+    w.addEventListener('keydown', e => { if (e.target !== btn) key(e); }); document.addEventListener('keydown', e => { if (openDD && openDD.sel === sel && e.target.closest && e.target.closest('.ddm')) key(e); });
+    paint();
+  }
+  const scan = root => (root.querySelectorAll ? root.querySelectorAll('select:not([data-dd])') : []).forEach(upgrade);
+  document.addEventListener('mousedown', e => { if (openDD && !(e.target.closest && (e.target.closest('.ddm') || e.target.closest('.dd')))) closeDD(); });
+  addEventListener('resize', closeDD); addEventListener('scroll', e => { if (openDD && !(e.target.closest && e.target.closest('.ddm'))) closeDD(); }, true);
+  new MutationObserver(ms => { let go = false; ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1 && (n.tagName === 'SELECT' || n.querySelector('select'))) go = true; })); if (go) scan(document); }).observe(document, { childList: true, subtree: true });
+  document.addEventListener('DOMContentLoaded', () => scan(document)); if (document.readyState !== 'loading') scan(document);
+  window.upgradeSelects = () => scan(document);
+})();
+
+/* ---- small helpers used by the Tasks Panel ---- */
+const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'], DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const longDate = d => { d = d || new Date(); return String(d.getDate()).padStart(2, '0') + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear() + ', ' + DAY[d.getDay()]; };
+const stamp = iso => { if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return ''; const h = d.getHours() % 12 || 12; return String(d.getDate()).padStart(2, '0') + ' ' + MON[d.getMonth()].slice(0, 3) + ' ' + d.getFullYear() + ' ' + String(h).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ' ' + (d.getHours() < 12 ? 'am' : 'pm'); };
+const spentSecs = t => (Number(t.spent) || 0) + (t.startedAt ? Math.max(0, Math.round((Date.now() - new Date(t.startedAt).getTime()) / 1000)) : 0);
+const hms = n => String(Math.floor(n / 3600)).padStart(2, '0') + ':' + String(Math.floor(n % 3600 / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+const human = n => { const d = Math.floor(n / 86400), h = Math.floor(n % 86400 / 3600), m = Math.floor(n % 3600 / 60); return d ? d + 'd ' + h + 'h' : h ? h + 'h ' + m + 'm' : m ? m + 'm' : n ? n + 's' : '0m'; };
