@@ -31,7 +31,7 @@ body{background:#04060d;color:#e8ecf7;overflow-x:hidden}
 .R{display:grid;place-items:center;padding:28px}
 .card{position:relative;width:100%;max-width:410px;padding:34px 32px 30px;border-radius:26px;background:rgba(12,18,38,.55);backdrop-filter:blur(26px) saturate(150%);-webkit-backdrop-filter:blur(26px) saturate(150%);border:1px solid rgba(255,255,255,.09);box-shadow:0 40px 90px -30px #000,inset 0 1px 0 rgba(255,255,255,.07);overflow:hidden;animation:rise .7s cubic-bezier(.2,.8,.2,1) both}
 .card::before{content:"";position:absolute;inset:0;background:radial-gradient(260px circle at var(--cx,50%) var(--cy,0%),rgba(90,150,255,.16),transparent 70%);pointer-events:none}
-.card::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;background:linear-gradient(140deg,rgba(120,150,255,.55),transparent 35%,transparent 65%,rgba(34,211,238,.45));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+.card::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;background:linear-gradient(140deg,rgba(120,150,255,.55),transparent 35%,transparent 65%,rgba(34,211,238,.45)); mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
 @keyframes rise{from{opacity:0;transform:translateY(22px) scale(.98)}}
 .card>*{position:relative}.card h2{font-size:27px;letter-spacing:-.03em;margin:14px 0 4px;color:#fff}.card p.s{margin:0 0 18px;color:#8e9bc0}
 .fl{position:relative;margin-top:14px}
