@@ -26,6 +26,8 @@ boot('dashboard', async () => {
     const qa = [];
     if (can('reports_write')) qa.push(['report-edit.html', 'doc', 'Write a report', 'Summary of your work']);
     if (can('tab_projects')) qa.push(['projects.html', 'projects', 'Projects', projectList.filter(p => p.active).length + ' active']);
+    if (can('tab_qr')) qa.push(['qr.html', 'qr', 'QR Codes', codes.filter(c => c.kind === 'qr').length + ' saved']);
+    if (can('tab_barcodes')) qa.push(['barcodes.html', 'barcode', 'Barcodes', codes.filter(c => c.kind === 'barcode').length + ' saved']);
     if (can('tab_tasks')) qa.push(['tasks.html', 'tasks', all ? 'All tasks' : 'My tasks', open + ' open']);
     if (reviewable.length) qa.push(['javascript:revForm()', 'reviews', 'Write a review', 'Share feedback']);
     if (can('tab_team')) qa.push(['team.html', 'team', 'Employees', users.length + ' people']);

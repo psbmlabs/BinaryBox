@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Barcodes - Binary Box Engineers</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="favicon.ico" sizes="any"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="manifest" href="assets/site.webmanifest"><meta name="theme-color" content="#0a0f1e">
+<link rel="stylesheet" href="assets/style.css"></head>
+<body>
+<script src="assets/vendor/codes.js"></script>
+<script src="assets/core.js"></script>
+<script>
+window.NEED = 'tab_barcodes';
+const BF = { q: '', n: 10 };
+const sv = (d, z) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" width="' + (z || 16) + '" height="' + (z || 16) + '">' + d + '</svg>';
+const FMT = [['CODE128', 'Code 128 (letters and numbers)'], ['EAN13', 'EAN-13 (12 or 13 digits)'], ['EAN8', 'EAN-8 (7 or 8 digits)'], ['UPC', 'UPC-A (11 or 12 digits)'], ['CODE39', 'Code 39 (A-Z, 0-9, - . space)'], ['ITF14', 'ITF-14 (13 or 14 digits)']];
+const HINT = { CODE128: 'Letters, numbers and symbols all work.', EAN13: 'Use 12 digits (the 13th check digit is added for you) or 13 digits.', EAN8: 'Use 7 digits (the check digit is added) or 8 digits.', UPC: 'Use 11 digits (the check digit is added) or 12 digits.', CODE39: 'Capital letters, numbers and - . space only.', ITF14: 'Use 13 digits (the check digit is added) or 14 digits.' };
+const rnd = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');
+const auto = f => ({ CODE128: () => String(Date.now()), EAN13: () => '200' + rnd(9), EAN8: () => rnd(7), UPC: () => '0' + rnd(10), CODE39: () => 'BB' + rnd(6), ITF14: () => rnd(13) }[f] || (() => rnd(12)))();
+const fmtOf = c => { try { return JSON.parse(c.meta || '{}').format || c.type || 'CODE128'; } catch (e) { return c.type || 'CODE128'; } };
+const bsvg = c => { try { return CG.barSvg(c.payload, { format: fmtOf(c) }); } catch (e) { return ''; } };
+const canDel = c => can('barcode_delete_any') || (can('barcode_delete_own') && c.createdBy === me.email);
+const DL = '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', TR = '<path d="M5 7h14M10 11v6M14 11v6M7 7l1 13h8l1-13M9 7V4h6v3"/>';
+
+boot('barcodes', async () => {
+  if (typeof CG === 'undefined') { $('#main').innerHTML = '<div class="box empty">The code generator could not load. Check that assets/vendor/codes.js was uploaded.</div>'; return; }
+  const all = codes.filter(c => c.kind === 'barcode'), both = can('barcode_view_all');
+  const l = all.filter(c => !BF.q || (c.payload + ' ' + c.title).toLowerCase().includes(BF.q.toLowerCase())), shown = l.slice(0, BF.n);
+  let h = '<div class="tp-head"><div><h2>Barcodes</h2><div class="tp-date">Date : <b>' + longDate() + '</b></div></div>' + (can('barcode_create') ? '<button class="p" onclick="barForm()">Create barcode</button>' : '') + '</div>';
+  if (all.length) h += '<div class="fl2" style="margin-top:0"><div class="qi">' + sv('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', 15) + '<input id="fq" placeholder="Search barcodes" value="' + esc(BF.q) + '"></div></div>';
+  h += shown.length ? '<div class="bl">' + shown.map((c, n) => {
+    const i = all.indexOf(c), f = fmtOf(c), fn = (FMT.find(x => x[0] === f) || [f, f])[1].replace(/\s*\(.*$/, '');
+    return '<div class="bcr"><div class="tn">' + (n + 1) + '</div><div class="bct">' + (bsvg(c) || '<span class="mu">Cannot draw</span>') + '</div><div><div class="bcv">' + esc(c.payload) + '</div>' + (c.title ? '<div>' + esc(c.title) + '</div>' : '') +
+      '<div class="bcm"><span class="tag task">' + esc(fn) + '</span><span>' + esc(stamp(c.createdAt)) + '</span>' + (both && c.createdBy !== me.email ? '<span>' + esc(nm(c.createdBy)) + '</span>' : '') + '</div></div>' +
+      '<div class="acts2">' + (can('barcode_download') ? '<button class="ia" title="Download PNG" aria-label="Download PNG" onclick="getBar(' + i + ',\'png\')">' + sv(DL, 18) + '</button><button class="s" title="Download SVG" onclick="getBar(' + i + ',\'svg\')">SVG</button>' : '') + (canDel(c) ? '<button class="ia d" title="Delete" aria-label="Delete" onclick="delBar(' + i + ')">' + sv(TR, 18) + '</button>' : '') + '</div></div>';
+  }).join('') + '</div>' : '<div class="box empty">' + (all.length ? 'No barcodes match.' : (can('barcode_create') ? 'No barcodes yet. Create the first one.' : 'No barcodes to show.')) + '</div>';
+  if (l.length > shown.length) h += '<div class="more"><span>Showing ' + shown.length + ' of ' + l.length + '</span><button id="lm">Load more</button></div>';
+  else if (l.length > 10) h += '<div class="more"><span>Showing all ' + l.length + '</span><button id="ls">Show less</button></div>';
+  $('#main').innerHTML = h;
+  if ($('#fq')) $('#fq').oninput = e => { BF.q = e.target.value; BF.n = 10; const p = e.target.selectionStart; window.redraw().then(() => { const i = $('#fq'); i.focus(); i.setSelectionRange(p, p); }); };
+  if ($('#lm')) $('#lm').onclick = () => { BF.n += 10; window.redraw(); }; if ($('#ls')) $('#ls').onclick = () => { BF.n = 10; window.redraw(); };
+});
+
+function barForm() {
+  modal('<h3>Create barcode</h3><label>Barcode type</label><select id="b1">' + FMT.map(f => '<option value="' + f[0] + '">' + f[1] + '</option>').join('') + '</select>' +
+    '<label>Barcode value</label><div class="mrow"><input id="b2" placeholder="Barcode" maxlength="80" autocomplete="off"><button type="button" id="ba">Auto-generate</button></div><div class="mu" id="bh" style="margin-top:4px"></div>' +
+    '<label>Label <span class="mu">(optional)</span></label><input id="b3" maxlength="120" placeholder="e.g. Product or box name">' +
+    '<label>Preview</label><div class="pvb2 bar" id="bpv"><div class="pvh">Enter a value to see the barcode.</div></div><div class="end"><button onclick="closeM()">Cancel</button><button class="p" id="sv">Create barcode</button></div>');
+  const draw = () => {
+    const f = val('b1'), v = val('b2').trim(); $('#bh').textContent = HINT[f];
+    if (!v) { $('#bpv').innerHTML = '<div class="pvh">Enter a value to see the barcode.</div>'; return null; }
+    try { const s = CG.barSvg(v, { format: f }); $('#bpv').innerHTML = s; return s; } catch (e) { $('#bpv').innerHTML = '<div class="pvh" style="color:var(--er)">This value is not valid for ' + esc(FMT.find(x => x[0] === f)[1].replace(/\s*\(.*$/, '')) + '. ' + esc(HINT[f]) + '</div>'; return null; }
+  };
+  $('#b1').onchange = draw; $('#b2').oninput = draw; $('#ba').onclick = () => { $('#b2').value = auto(val('b1')); draw(); };
+  draw();
+  $('#sv').onclick = () => { const v = val('b2').trim(); if (!v) { $('#me').textContent = 'Enter the barcode value.'; return; } if (!draw()) { $('#me').textContent = 'Fix the barcode value first.'; return; }
+    submit('saveCode', { kind: 'barcode', type: val('b1'), title: val('b3').trim(), payload: v, meta: JSON.stringify({ format: val('b1') }) }, 'Barcode created'); };
+}
+function getBar(i, t) { const c = codes.filter(x => x.kind === 'barcode')[i]; if (t === 'png') dlPng(bsvg(c), c.payload, 1400); else dlSvg(bsvg(c), c.payload); }
+async function delBar(i) { const c = codes.filter(x => x.kind === 'barcode')[i]; if (await ask('Delete the barcode ' + c.payload + '?', 'Delete', true)) act(() => call('delCode', { id: c.id }), 'Barcode deleted', () => { codes = codes.filter(x => x.id !== c.id); }); }
+</script></body></html>

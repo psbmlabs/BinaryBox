@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QR Codes - Binary Box Engineers</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="favicon.ico" sizes="any"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="manifest" href="assets/site.webmanifest"><meta name="theme-color" content="#0a0f1e">
+<link rel="stylesheet" href="assets/style.css"></head>
+<body>
+<script src="assets/vendor/codes.js"></script>
+<script src="assets/core.js"></script>
+<script>
+window.NEED = 'tab_qr';
+const QF = { q: '', t: '', n: 12 };
+const sv = (d, z) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" width="' + (z || 16) + '" height="' + (z || 16) + '">' + d + '</svg>';
+const need = (v, k, m) => { if (!String(v[k] || '').trim()) throw new Error(m); return String(v[k]).trim(); };
+const ESC1 = s => String(s || '').replace(/([\\;,:"])/g, '\\$1'), VC = s => String(s || '').replace(/\r?\n/g, ' ').replace(/([,;\\])/g, '\\$1');
+/* every kind of information a QR code can carry; build() turns the fields into the text that goes inside the code */
+const QT = {
+  url: { n: 'Website link', d: 'Opens a web page', ic: '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>', f: [['url', 'Link', 'https://example.com']],
+    build: v => { const u = need(v, 'url', 'Add a link to see the QR code.'); if (/^(javascript|data|vbscript):/i.test(u)) throw new Error('Use a web address that starts with http or https.'); return /^[a-z][a-z0-9+.-]*:\/\//i.test(u) ? u : 'https://' + u.replace(/^\/+/, ''); }, sum: (v, p) => p },
+  text: { n: 'Plain text', d: 'Any message', ic: '<path d="M5 6h14M12 6v13M9 19h6"/>', f: [['text', 'Text', 'Type your message', 3]], build: v => need(v, 'text', 'Type the text to see the QR code.'), sum: (v, p) => p },
+  contact: { n: 'Contact card', d: 'Name, phone, email and more', ic: '<circle cx="12" cy="9" r="3.5"/><path d="M5 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5"/>', f: [['name', 'Full name', 'Md. Mehedi Hasan'], ['org', 'Company', 'Binary Box Engineers'], ['title', 'Job title'], ['phone', 'Phone', '+8801XXXXXXXXX'], ['email', 'Email'], ['site', 'Website'], ['addr', 'Address']],
+    build: v => { if (!(v.name || v.phone || v.email || '').trim()) throw new Error('Add a name, phone or email to see the QR code.'); const n = String(v.name || '').trim().split(/\s+/).filter(Boolean), L = ['BEGIN:VCARD', 'VERSION:3.0'];
+      if (n.length) { L.push('N:' + VC(n.length > 1 ? n[n.length - 1] : '') + ';' + VC(n.length > 1 ? n.slice(0, -1).join(' ') : n[0]) + ';;;', 'FN:' + VC(n.join(' '))); }
+      if (v.org) L.push('ORG:' + VC(v.org)); if (v.title) L.push('TITLE:' + VC(v.title)); if (v.phone) L.push('TEL;TYPE=CELL:' + VC(v.phone)); if (v.email) L.push('EMAIL:' + VC(v.email)); if (v.site) L.push('URL:' + VC(v.site)); if (v.addr) L.push('ADR:;;' + VC(v.addr) + ';;;;');
+      L.push('END:VCARD'); return L.join('\n'); }, sum: v => [v.name, v.phone || v.email].filter(Boolean).join(', ') },
+  wifi: { n: 'Wi-Fi', d: 'Join a network by scanning', ic: '<path d="M3 9a14 14 0 0118 0M6 12.5a9.5 9.5 0 0112 0M9 16a5 5 0 016 0M12 19.5v.01"/>', f: [['ssid', 'Network name'], ['pass', 'Password'], ['sec', 'Security', '', ['WPA', 'WEP', 'None']]],
+    build: v => { const s = need(v, 'ssid', 'Add the network name to see the QR code.'), t = v.sec || 'WPA'; return 'WIFI:T:' + (t === 'None' ? 'nopass' : t) + ';S:' + ESC1(s) + ';' + (t === 'None' ? '' : 'P:' + ESC1(v.pass) + ';') + ';'; }, sum: v => 'Wi-Fi network: ' + (v.ssid || '') },
+  email: { n: 'Email', d: 'Starts a new email', ic: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>', f: [['to', 'To', 'name@company.com'], ['sub', 'Subject'], ['body', 'Message', '', 3]],
+    build: v => { const t = need(v, 'to', 'Add the email address to see the QR code.'); if (t.indexOf('@') < 0) throw new Error('That does not look like an email address.'); const q = []; if (v.sub) q.push('subject=' + encodeURIComponent(v.sub)); if (v.body) q.push('body=' + encodeURIComponent(v.body)); return 'mailto:' + t + (q.length ? '?' + q.join('&') : ''); }, sum: v => 'Email to ' + (v.to || '') },
+  phone: { n: 'Phone call', d: 'Dials a number', ic: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A15 15 0 013 6a2 2 0 012-2"/>', f: [['phone', 'Phone number', '+8801XXXXXXXXX']],
+    build: v => { const p = need(v, 'phone', 'Add the phone number to see the QR code.').replace(/[\s()-]/g, ''); if (!/^\+?\d{3,}$/.test(p)) throw new Error('Use digits only, for example +8801XXXXXXXXX.'); return 'tel:' + p; }, sum: v => 'Call ' + (v.phone || '') },
+  sms: { n: 'SMS message', d: 'Writes a text message', ic: '<path d="M4 5h16v11H9l-5 4z"/>', f: [['phone', 'Phone number', '+8801XXXXXXXXX'], ['msg', 'Message', '', 3]],
+    build: v => { const p = need(v, 'phone', 'Add the phone number to see the QR code.').replace(/[\s()-]/g, ''); if (!/^\+?\d{3,}$/.test(p)) throw new Error('Use digits only, for example +8801XXXXXXXXX.'); return 'SMSTO:' + p + ':' + String(v.msg || ''); }, sum: v => 'SMS to ' + (v.phone || '') },
+  geo: { n: 'Location', d: 'Opens a place on the map', ic: '<path d="M12 21s7-6 7-11a7 7 0 10-14 0c0 5 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>', f: [['lat', 'Latitude', '23.8103'], ['lng', 'Longitude', '90.4125']],
+    build: v => { const a = parseFloat(v.lat), b = parseFloat(v.lng); if (isNaN(a) || isNaN(b)) throw new Error('Add the latitude and longitude to see the QR code.'); if (Math.abs(a) > 90 || Math.abs(b) > 180) throw new Error('Those coordinates are out of range.'); return 'geo:' + a + ',' + b; }, sum: v => 'Location ' + (v.lat || '') + ', ' + (v.lng || '') },
+  multi: { n: 'Multiple info', d: 'Several labelled lines in one code', ic: '<path d="M5 6h14M5 12h14M5 18h9"/>', rows: true,
+    build: v => { const L = (v.rows || []).filter(r => String(r[1] || '').trim()).map(r => (String(r[0] || '').trim() ? String(r[0]).trim() + ': ' : '') + String(r[1]).trim()); if (!L.length) throw new Error('Add at least one line of information.'); return L.join('\n'); }, sum: v => ((v.rows || []).filter(r => r[1]).length) + ' lines of information' }
+};
+let S = { type: 'url', v: {}, rows: [['', '']] };
+const mt = c => { try { return JSON.parse(c.meta || '{}'); } catch (e) { return {}; } };
+const qsvg = c => { const m = mt(c); try { return CG.qrSvg(c.payload, { fg: m.fg, bg: m.bg }); } catch (e) { return ''; } };
+const canDel = c => can('qr_delete_any') || (can('qr_delete_own') && c.createdBy === me.email);
+function summ(c) { const q = QT[c.type], m = mt(c), f = m.f || {}; try { return q ? q.sum(q.rows ? { rows: f.rows } : f, c.payload) : c.payload.split('\n')[0]; } catch (e) { return c.payload.split('\n')[0]; } }
+
+boot('qr', async () => {
+  if (typeof CG === 'undefined') { $('#main').innerHTML = '<div class="box empty">The code generator could not load. Check that assets/vendor/codes.js was uploaded.</div>'; return; }
+  const all = codes.filter(c => c.kind === 'qr'), types = Object.keys(QT).filter(k => all.some(c => c.type === k)), both = can('qr_view_all');
+  const l = all.filter(c => (!QF.t || c.type === QF.t) && (!QF.q || (c.title + ' ' + c.payload + ' ' + summ(c)).toLowerCase().includes(QF.q.toLowerCase()))), shown = l.slice(0, QF.n);
+  let h = '<div class="bar"><div><h2>QR Codes</h2></div>' + (can('qr_create') ? '<button class="p" onclick="qrForm()">Create QR code</button>' : '') + '</div>';
+  if (all.length) h += '<div class="chips" style="margin-bottom:12px">' + [''].concat(types).map(k => '<button class="chip' + (QF.t === k ? ' on' : '') + '" data-t="' + k + '">' + (k ? QT[k].n : 'All') + '<b>' + (k ? all.filter(c => c.type === k).length : all.length) + '</b></button>').join('') + '</div>' +
+    '<div class="fl2" style="margin-top:0"><div class="qi">' + sv('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', 15) + '<input id="fq" placeholder="Search QR codes" value="' + esc(QF.q) + '"></div></div>';
+  h += shown.length ? '<div class="qgrid">' + shown.map(c => {
+    const i = all.indexOf(c), q = QT[c.type] || { n: c.type };
+    return '<div class="qc"><div class="qrt" onclick="viewQR(' + i + ')" title="Open">' + qsvg(c) + '</div><div><b>' + esc(c.title || q.n) + '</b><span class="tag task">' + esc(q.n) + '</span></div><div class="sm">' + esc(summ(c)) + '</div>' +
+      '<div class="ft"><span>' + esc(stamp(c.createdAt)) + '</span>' + (both && c.createdBy !== me.email ? '<span>' + esc(nm(c.createdBy)) + '</span>' : '') + '</div>' +
+      '<div class="pa"><button class="s" onclick="viewQR(' + i + ')">View</button>' + (can('qr_download') ? '<button class="s" onclick="getQR(' + i + ',\'png\')">PNG</button><button class="s" onclick="getQR(' + i + ',\'svg\')">SVG</button>' : '') + (canDel(c) ? '<button class="s d" onclick="delQR(' + i + ')">Delete</button>' : '') + '</div></div>';
+  }).join('') + '</div>' : '<div class="box empty">' + (all.length ? 'No QR codes match.' : (can('qr_create') ? 'No QR codes yet. Create the first one.' : 'No QR codes to show.')) + '</div>';
+  if (l.length > shown.length) h += '<div class="more"><span>Showing ' + shown.length + ' of ' + l.length + '</span><button id="lm">Load more</button></div>';
+  $('#main').innerHTML = h;
+  document.querySelectorAll('.chip').forEach(c => c.onclick = () => { QF.t = c.dataset.t; QF.n = 12; window.redraw(); });
+  if ($('#fq')) $('#fq').oninput = e => { QF.q = e.target.value; QF.n = 12; const p = e.target.selectionStart; window.redraw().then(() => { const i = $('#fq'); i.focus(); i.setSelectionRange(p, p); }); };
+  if ($('#lm')) $('#lm').onclick = () => { QF.n += 12; window.redraw(); };
+});
+
+function curPayload() { const q = QT[S.type]; return q.build(q.rows ? { rows: S.rows } : S.v); }
+function pv() {
+  let p; try { p = curPayload(); } catch (e) { $('#qpv').innerHTML = '<div class="pvh">' + esc(e.message) + '</div>'; return null; }
+  try { $('#qpv').innerHTML = CG.qrSvg(p, { fg: val('qfg'), bg: val('qbg') }); } catch (e) { $('#qpv').innerHTML = '<div class="pvh">That is too much information for one QR code.</div>'; return null; }
+  return p;
+}
+function fieldsHTML() {
+  const q = QT[S.type];
+  if (q.rows) return '<label>Information lines</label><div id="qrows">' + S.rows.map((r, i) => '<div class="mrow"><input data-r="' + i + '" data-c="0" placeholder="Label (optional)" value="' + esc(r[0]) + '" style="max-width:34%"><input data-r="' + i + '" data-c="1" placeholder="Information" value="' + esc(r[1]) + '"><button type="button" class="s d" data-x="' + i + '" aria-label="Remove line">\u00d7</button></div>').join('') + '</div><button type="button" class="s" id="qadd" style="margin-top:8px">+ Add a line</button>';
+  return q.f.map(f => '<label>' + f[1] + '</label>' + (Array.isArray(f[3]) ? '<select data-k="' + f[0] + '">' + f[3].map(o => '<option ' + ((S.v[f[0]] || f[3][0]) === o ? 'selected' : '') + '>' + o + '</option>').join('') + '</select>' : typeof f[3] === 'number' ? '<textarea data-k="' + f[0] + '" rows="' + f[3] + '" placeholder="' + esc(f[2] || '') + '">' + esc(S.v[f[0]] || '') + '</textarea>' : '<input data-k="' + f[0] + '" placeholder="' + esc(f[2] || '') + '" value="' + esc(S.v[f[0]] || '') + '">')).join('');
+}
+function qrForm() {
+  S = { type: 'url', v: {}, rows: [['', '']] };
+  modal('<h3>Create QR code</h3><div class="cg2"><div><label>What should it contain?</label><div class="tts" id="tts">' + Object.keys(QT).map(k => '<button type="button" class="tt' + (k === S.type ? ' on' : '') + '" data-k="' + k + '">' + sv(QT[k].ic, 20) + QT[k].n + '<small>' + QT[k].d + '</small></button>').join('') + '</div>' +
+    '<div id="qf">' + fieldsHTML() + '</div><label>Title <span class="mu">(optional)</span></label><input id="qti" maxlength="120" placeholder="e.g. Office Wi-Fi"></div>' +
+    '<div class="pv"><div class="pvb2" id="qpv"></div><div class="colr"><label>Code <input type="color" id="qfg" value="#000000"></label><label>Background <input type="color" id="qbg" value="#ffffff"></label></div></div></div>' +
+    '<div class="end"><button onclick="closeM()">Cancel</button><button class="p" id="sv">Create QR code</button></div>', true);
+  const wire = () => {
+    document.querySelectorAll('#qf [data-k]').forEach(e => { const f = () => { S.v[e.dataset.k] = e.value; pv(); }; e.oninput = f; e.onchange = f; });
+    document.querySelectorAll('#qf [data-r]').forEach(e => e.oninput = () => { S.rows[+e.dataset.r][+e.dataset.c] = e.value; pv(); });
+    document.querySelectorAll('#qf [data-x]').forEach(b => b.onclick = () => { S.rows.splice(+b.dataset.x, 1); if (!S.rows.length) S.rows.push(['', '']); $('#qf').innerHTML = fieldsHTML(); wire(); pv(); });
+    if ($('#qadd')) $('#qadd').onclick = () => { S.rows.push(['', '']); $('#qf').innerHTML = fieldsHTML(); wire(); const r = document.querySelectorAll('#qrows .mrow'); r[r.length - 1].querySelector('input').focus(); };
+  };
+  document.querySelectorAll('#tts .tt').forEach(b => b.onclick = () => { S.type = b.dataset.k; S.v = {}; document.querySelectorAll('#tts .tt').forEach(x => x.classList.toggle('on', x === b)); $('#qf').innerHTML = fieldsHTML(); wire(); pv(); });
+  $('#qfg').oninput = $('#qbg').oninput = pv; wire(); pv();
+  $('#sv').onclick = () => {
+    const p = pv(); if (!p) { $('#me').textContent = 'Fill in the information first.'; return; }
+    submit('saveCode', { kind: 'qr', type: S.type, title: val('qti').trim(), payload: p, meta: JSON.stringify({ f: QT[S.type].rows ? { rows: S.rows.filter(r => r[1]) } : S.v, fg: val('qfg'), bg: val('qbg') }) }, 'QR code created');
+  };
+}
+function viewQR(i) {
+  const c = codes.filter(x => x.kind === 'qr')[i], q = QT[c.type] || { n: c.type };
+  modal('<h3>' + esc(c.title || q.n) + '</h3><div class="pvb2" style="margin:8px 0">' + qsvg(c) + '</div><label>Information inside this code</label><pre style="margin:0;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--hv);border:1px solid var(--bd);border-radius:12px;padding:10px 12px;font-size:12.5px;max-height:160px;overflow:auto">' + esc(c.payload) + '</pre>' +
+    '<div class="end"><button id="cp">Copy text</button>' + (can('qr_download') ? '<button id="d1">PNG</button><button id="d2" class="p">SVG</button>' : '') + '<button onclick="closeM()">Close</button></div>');
+  $('#cp').onclick = () => copyText(c.payload); if ($('#d1')) { $('#d1').onclick = () => dlPng(qsvg(c), c.title || q.n, 1000); $('#d2').onclick = () => dlSvg(qsvg(c), c.title || q.n); }
+}
+function getQR(i, t) { const c = codes.filter(x => x.kind === 'qr')[i], n = c.title || (QT[c.type] || {}).n || 'qr-code'; if (t === 'png') dlPng(qsvg(c), n, 1000); else dlSvg(qsvg(c), n); }
+async function delQR(i) { const c = codes.filter(x => x.kind === 'qr')[i]; if (await ask('Delete this QR code?', 'Delete', true)) act(() => call('delCode', { id: c.id }), 'QR code deleted', () => { codes = codes.filter(x => x.id !== c.id); }); }
+</script></body></html>
