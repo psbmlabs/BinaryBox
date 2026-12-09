@@ -20,7 +20,7 @@ boot('roles', async () => {
   const row = (k, label) => '<label class="swr"><span>' + label + '</span><span class="sw"><input type="checkbox" data-p="' + k + '"' + (D.perms.indexOf(k) > -1 ? ' checked' : '') + '><i></i></span></label>';
   $('#main').innerHTML = '<div class="bar"><h2>Roles and access</h2><button class="p" onclick="addRole()">Add role</button></div>' +
     '<p class="mu" style="margin-top:-6px">Add a role name in the <b>Roles</b> sheet (first column) or with the button, then choose here what it can open and do. Every option below is its own switch. Changes apply the next time that person loads a page.</p>' +
-    '<div class="rl"><div class="rlist"><div class="ri fixed"><b>Super Admin</b><span class="mu">Everything. Only one.</span></div>' +
+    '<div class="rl"><div class="rlist"><div class="ri fixed"><b>Super Admin</b><span class="mu">Everything. Set from the Team page.</span></div>' +
     sorted().map(r => '<button class="ri' + (r.name === cur ? ' on' : '') + '" data-r="' + esc(r.name) + '"><b>' + esc(r.name) + '</b><span class="mu">Level ' + r.rank + ', ' + r.count + (r.count === 1 ? ' person' : ' people') + '</span></button>').join('') + '</div>' +
     '<div class="redit"><div class="bar" style="margin-bottom:6px"><h3 style="margin:0;font-size:19px">' + esc(D.name) + '</h3><div>' +
     '<button id="pv" title="See the menu and screens this role gets">View as this role</button><button class="d" id="del"' + (D.count ? ' disabled title="Move its people to another role first"' : '') + '>Delete role</button><button class="p" id="sv"' + (dirty ? '' : ' disabled') + '>Save changes</button></div></div>' +
@@ -46,7 +46,7 @@ boot('roles', async () => {
 });
 /* live look at the side menu this role will get, so every switch shows its effect straight away */
 function menuPrev() {
-  const P = k => D.perms.indexOf(k) > -1, it = [['Dashboard', 'dashboard', true], [P('tasks_view_all') ? 'All tasks' : 'My tasks', 'tasks', P('tab_tasks')], [P('reviews_view_all') ? 'Reviews' : 'My reviews', 'reviews', P('tab_reviews')], ['Employees', 'team', P('tab_team')], ['Projects', 'projects', P('tab_projects')], ['QR Codes', 'qr', P('tab_qr')], ['Barcodes', 'barcode', P('tab_barcodes')]];
+  const P = k => D.perms.indexOf(k) > -1, it = [['Dashboard', 'dashboard', true], [P('tasks_view_all') ? 'All tasks' : 'My tasks', 'tasks', P('tab_tasks')], [P('reviews_view_all') ? 'Reviews' : 'My reviews', 'reviews', P('tab_reviews')], ['Employees', 'team', P('tab_team')], ['Projects', 'projects', P('tab_projects')], ['Attendance', 'clock', P('tab_attendance')], ['QR Codes', 'qr', P('tab_qr')], ['Barcodes', 'barcode', P('tab_barcodes')]];
   $('#mp').innerHTML = '<span class="mph">Side menu for this role</span>' + it.map(i => '<span class="mc' + (i[2] ? '' : ' off') + '">' + ico(i[1]) + i[0] + '</span>').join('');
 }
 function mark() { const b = $("#sv"); if (b) b.disabled = norm(D) === norm(roles.find(r => r.name === cur)); }

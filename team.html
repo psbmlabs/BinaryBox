@@ -25,18 +25,18 @@ boot('team', async () => {
   $('#main').innerHTML = h;
 });
 function userForm(i) {
-  const edit = i !== undefined, u = edit ? users[i] : { role: (roles[0] || {}).name, team: 'App', active: true };
+  const edit = i !== undefined, u = edit ? users[i] : { role: (roles[0] || {}).name, team: 'App', active: true, joiningDate: today() };
   const isSA = u.role === 'Super Admin', self = edit && u.email === me.email;
-  const names = roles.map(r => r.name); if (u.role && !isSA && names.indexOf(u.role) < 0) names.push(u.role);
+  const names = ['Super Admin'].concat(roles.map(r => r.name)); if (u.role && names.indexOf(u.role) < 0) names.push(u.role);
   modal('<h3>' + (edit ? 'Edit member' : 'Add member') + '</h3><label>Name</label><input id="u1" value="' + esc(u.name) + '"><label>Email</label><input id="u2" type="email" value="' + esc(u.email) + '" ' + (edit ? 'disabled' : '') + '>' +
     '<div class="row"><div><label>Employee ID</label><input id="u7" value="' + esc(u.empId) + '"></div><div><label>Joining date</label><input id="u9" type="date" value="' + esc(u.joiningDate) + '"></div></div>' +
     '<label>Designation</label><input id="u8" value="' + esc(u.designation) + '" placeholder="e.g. Jr. Executive - Mobile App Developer">' +
-    '<div class="row"><div><label>Role</label>' + (isSA ? '<input value="Super Admin" disabled>' : sel('u3', names, u.role)) + '</div><div><label>Team</label>' + sel('u4', TEAM_LIST, u.team) + '</div></div>' +
+    '<div class="row"><div><label>Role</label>' + (self ? '<input value="' + esc(u.role) + '" disabled>' : sel('u3', names, u.role)) + '</div><div><label>Team</label>' + sel('u4', TEAM_LIST, u.team) + '</div></div>' +
     '<label>' + (edit ? 'New password (leave blank to keep)' : 'Password (8+ characters)') + '</label><input id="u5" type="password" autocomplete="new-password">' +
     '<label class="ck"><input type="checkbox" id="u6" ' + (u.active ? 'checked' : '') + (self ? ' disabled' : '') + '> Active</label>' +
     '<div class="end"><button onclick="closeM()">Cancel</button><button class="p" id="sv">Save member</button></div>');
   $('#sv').onclick = () => submit('saveUser', {
-    name: val('u1'), email: val('u2'), role: isSA ? 'Super Admin' : val('u3'), team: val('u4'), password: val('u5'), active: $('#u6').checked,
+    name: val('u1'), email: val('u2'), role: self ? u.role : val('u3'), team: val('u4'), password: val('u5'), active: $('#u6').checked,
     empId: val('u7'), designation: val('u8'), joiningDate: val('u9')
   });
 }

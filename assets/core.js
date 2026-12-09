@@ -4,8 +4,9 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbzaaduDIQ5m4KKRomi1Zf4d
 /* Every option in the app is a permission, grouped by tab. The Super Admin ticks them per role on the Roles page. */
 const PERM_SECTIONS = [
   { id: 'dash', title: 'Dashboard', tab: null, items: [['dash_summary', 'Summary banner with progress ring'], ['dash_stats', 'Task numbers (total, in progress, done, overdue)'], ['dash_rating', 'Average rating box'], ['dash_quick', 'Quick action tiles'], ['dash_reports', 'My work reports section'], ['dash_team', 'Team overview table']] },
-  { id: 'tasks', title: 'Tasks', tab: 'tab_tasks', items: [['tasks_view_all', 'See everyone\u2019s tasks'], ['tasks_create', 'Create tasks (for themselves)'], ['tasks_assign_others', 'Assign tasks to other people'], ['tasks_edit_all', 'Edit any task'], ['tasks_delete', 'Delete tasks'], ['tasks_status_own', 'Change the status of their own tasks']] },
+  { id: 'tasks', title: 'Tasks', tab: 'tab_tasks', items: [['tasks_view_all', 'See everyone\u2019s tasks'], ['tasks_create', 'Create tasks (for themselves)'], ['tasks_assign_others', 'Assign tasks to other people'], ['tasks_edit_all', 'Edit any task'], ['tasks_delete', 'Delete tasks'], ['tasks_status_own', 'Change the status of their own tasks'], ['tasks_reopen', 'Reopen completed tasks (off for everyone by default)']] },
   { id: 'reviews', title: 'Reviews', tab: 'tab_reviews', items: [['reviews_view_all', 'See everyone\u2019s reviews'], ['reviews_give', 'Give ratings and reviews (master switch)'], ['reviews_juniors', 'Review people junior to this role'], ['reviews_peers', 'Review people at the same level'], ['reviews_delete_own', 'Delete reviews they wrote'], ['reviews_delete_any', 'Delete any review']] },
+  { id: 'attendance', title: 'Attendance', tab: 'tab_attendance', items: [['att_checkin', 'Check in (record their own IN time)'], ['att_out', 'Out Time menu: record when they leave the office'], ['att_lunch', 'Lunch Break menu: start and end their lunch'], ['att_view_all', 'See everyone\u2019s attendance (otherwise only their own)'], ['att_edit_own', 'Correct their own times (last 7 days)'], ['att_edit', 'Correct anyone\u2019s times and remarks'], ['att_mark', 'Mark Leave, Holiday or Absent days'], ['att_export', 'Download attendance as a CSV file']] },
   { id: 'team', title: 'Employees', tab: 'tab_team', items: [['team_profiles', 'Open other people\u2019s profiles'], ['team_ratings', 'See ratings in the list']] },
   { id: 'projects', title: 'Projects', tab: 'tab_projects', items: [['projects_view_all', 'See all projects (otherwise only the ones they are assigned to)'], ['projects_create', 'Create new projects'], ['projects_edit', 'Edit and archive projects'], ['projects_assign', 'Assign people to projects'], ['projects_delete', 'Delete projects']] },
   { id: 'qr', title: 'QR Codes', tab: 'tab_qr', items: [['qr_create', 'Create QR codes'], ['qr_view_all', 'See everyone\u2019s QR codes (otherwise only their own)'], ['qr_download', 'Download QR codes'], ['qr_delete_own', 'Delete QR codes they created'], ['qr_delete_any', 'Delete any QR code']] },
@@ -23,10 +24,12 @@ const IC = {
   doc: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>',
   qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h3M20 17v4"/>',
   barcode: '<path d="M4 5v14M7 5v14M11 5v14M14 5v14M17 5v14M20 5v14"/>',
-  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>'
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  chev: '<path d="M6 9l6 6 6-6"/>'
 };
 
-let tok = '', me = null, tasks = [], users = [], reviews = [], reports = [], reviewable = [], roles = [], projects = [], projectList = [], codes = [], built = false, counted = false;
+let tok = '', me = null, tasks = [], users = [], reviews = [], reports = [], reviewable = [], roles = [], projects = [], projectList = [], codes = [], att = [], attCfg = { start: '09:00', grace: 0, lunchMin: 60, weekend: [5] }, built = false, counted = false;
 try { tok = sessionStorage.getItem('tk') || ''; } catch (e) {}
 
 const $ = s => document.querySelector(s);
@@ -77,12 +80,13 @@ async function call(a, p) {
 }
 function signOut() { try { sessionStorage.removeItem('tk'); sessionStorage.removeItem('cache'); } catch (e) {} tok = ''; location.href = 'index.html'; }
 function apply(r) {
-  me = r.me; users = r.users; tasks = r.tasks; reviews = r.reviews; reports = r.reports; reviewable = r.reviewable; roles = r.roles || []; projects = r.projects || []; projectList = r.projectList || []; codes = r.codes || [];
+  me = r.me; users = r.users; tasks = r.tasks; reviews = r.reviews; reports = r.reports; reviewable = r.reviewable; roles = r.roles || []; projects = r.projects || []; projectList = r.projectList || []; codes = r.codes || []; att = r.attendance || []; attCfg = r.attCfg || attCfg;
   const n = me.role === 'Super Admin' ? pvRole() : '';
   if (n) { // preview: narrow the data to what that role would see
     const pr = roles.find(r => r.name === n), P = k => pr.perms.indexOf(k) > -1, rk = x => (roles.find(r => r.name === x) || { rank: 0 }).rank;
     tasks = tasks.filter(x => P('tasks_view_all') || x.assignee === me.email); reviews = reviews.filter(x => P('reviews_view_all') || x.assignee === me.email); reports = reports.filter(x => P('reports_view_all') || x.email === me.email);
     projectList = projectList.filter(p => P('projects_view_all') || !p.members.length || p.members.indexOf(me.email) > -1); projects = projectList.filter(p => p.active).map(p => p.name);
+    att = att.filter(x => x.email === '*' || P('att_view_all') || x.email === me.email);
     codes = codes.filter(c => P(c.kind === 'qr' ? 'tab_qr' : 'tab_barcodes') && (P(c.kind === 'qr' ? 'qr_view_all' : 'barcode_view_all') || c.createdBy === me.email));
     reviewable = P('reviews_give') ? users.filter(u => u.email !== me.email && u.active && u.role !== 'Super Admin' && ((rk(u.role) < pr.rank && P('reviews_juniors')) || (rk(u.role) === pr.rank && P('reviews_peers')))).map(u => u.email) : [];
   }
@@ -100,7 +104,7 @@ function loading(msg) { // top line + floating Binary Box pill (only appears if 
   return () => { lpN = Math.max(0, lpN - 1); if (!lpN) { clearTimeout(lpT); const p = $('#lp'); if (p) p.classList.remove('on'); bar(false); } };
 }
 async function adopt(st) { apply(st); try { sessionStorage.setItem('cache', JSON.stringify({ t: tok, d: st })); } catch (e) {} if (window.redraw) await window.redraw(); }
-function landing(u) { u = u || me; const P = k => u.role === 'Super Admin' || u.perms.indexOf(k) > -1; return P('tab_dashboard') ? 'dashboard.html' : P('tab_tasks') ? 'tasks.html' : P('tab_reviews') ? 'reviews.html' : P('tab_team') ? 'team.html' : P('tab_projects') ? 'projects.html' : P('tab_qr') ? 'qr.html' : P('tab_barcodes') ? 'barcodes.html' : 'profile.html'; }
+function landing(u) { u = u || me; const P = k => u.role === 'Super Admin' || u.perms.indexOf(k) > -1; return P('tab_dashboard') ? 'dashboard.html' : P('tab_tasks') ? 'tasks.html' : P('tab_reviews') ? 'reviews.html' : P('tab_team') ? 'team.html' : P('tab_projects') ? 'projects.html' : P('tab_qr') ? 'qr.html' : P('tab_barcodes') ? 'barcodes.html' : P('tab_attendance') ? 'attendance.html' : 'profile.html'; }
 function toggleNav() { document.body.classList.toggle('nav-open'); }
 
 /* ---- feedback: toast, confirm, busy buttons ---- */
@@ -142,6 +146,7 @@ function countUp() {
   counted = true;
 }
 
+function ngTog(b, k) { const g = b.parentNode; g.classList.toggle('open'); let o = {}; try { o = JSON.parse(sessionStorage.getItem('ngo') || '{}'); } catch (e) {} o[k] = g.classList.contains('open') ? 1 : 0; try { sessionStorage.setItem('ngo', JSON.stringify(o)); } catch (e) {} }
 function navHTML(page) {
   const nav = [];
   if (can('tab_dashboard')) nav.push(['dashboard', 'Dashboard', 'dashboard']);
@@ -149,10 +154,19 @@ function navHTML(page) {
   if (can('tab_reviews')) nav.push(['reviews', can('reviews_view_all') ? 'Reviews' : 'My reviews', 'reviews']);
   if (can('tab_team')) nav.push(['team', 'Employees', 'team']);
   if (can('tab_projects')) nav.push(['projects', 'Projects', 'projects']);
+  if (can('tab_attendance')) nav.push(['attendance', 'Attendance', 'clock', [['attendance', 'Attendance List', true], ['outtime', 'Out Time', can('att_out')], ['lunch', 'Lunch Break', can('att_lunch')]].filter(x => x[2])]);
   if (can('tab_qr')) nav.push(['qr', 'QR Codes', 'qr']);
   if (can('tab_barcodes')) nav.push(['barcodes', 'Barcodes', 'barcode']);
   if (isSA()) nav.push(['roles', 'Roles and access', 'shield']);
-  return nav.map(n => (n[0] === 'roles' ? '<div class="ng">Admin</div>' : '') + '<a href="' + n[0] + '.html" class="' + (n[0] === page ? 'on' : '') + '">' + ico(n[2]) + n[1] + '</a>').join('');
+  let open = {}; try { open = JSON.parse(sessionStorage.getItem('ngo') || '{}'); } catch (e) {}
+  return nav.map(n => {
+    if (n[3]) {
+      const here = n[3].some(x => x[0] === page), o = here || open[n[0]] === 1;
+      return '<div class="ngp' + (o ? ' open' : '') + (here ? ' here' : '') + '"><button class="ngh" onclick="ngTog(this,\'' + n[0] + '\')">' + ico(n[2]) + n[1] + '<svg class="chv" viewBox="0 0 24 24">' + IC.chev + '</svg></button><div class="sub"><div>' +
+        n[3].map(x => '<a href="' + x[0] + '.html" class="' + (x[0] === page ? 'on' : '') + '"><span class="sm">\u00bb</span>' + x[1] + '</a>').join('') + '</div></div></div>';
+    }
+    return (n[0] === 'roles' ? '<div class="ng">Admin</div>' : '') + '<a href="' + n[0] + '.html" class="' + (n[0] === page ? 'on' : '') + '">' + ico(n[2]) + n[1] + '</a>';
+  }).join('');
 }
 /* after fresh data arrives, update the menu (and preview banner) in place if permissions changed */
 function syncNav(page) { const n = $('aside nav'); if (n) { const h = navHTML(page); if (n.innerHTML !== h) n.innerHTML = h; } const b = $('#pvbox'); if (b) b.innerHTML = pvBanner(); }
