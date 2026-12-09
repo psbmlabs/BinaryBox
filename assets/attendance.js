@@ -261,7 +261,7 @@ async function pgHolidayAdd() {
   const t = dh().date;
   $('#main').innerHTML = '<div class="bar"><div style="display:block"><h2>Add Holiday</h2><div class="mu">Add a holiday in advance. On those dates everyone\u2019s attendance becomes Holiday automatically.</div></div></div>' +
     '<div class="box" style="padding:22px;max-width:560px"><div class="row"><div><label>From</label><input type="date" id="h1" value="' + t + '"></div><div><label>To</label><input type="date" id="h2" value="' + t + '"></div></div>' +
-    '<label>Description <span class="rq">(required)</span></label><input id="h3" maxlength="200" placeholder="e.g. Eid-ul-Fitr, Victory Day"><div class="mu" style="margin-top:8px">This text becomes the remarks in everyone\u2019s attendance on those dates. Weekends inside a date range are skipped.</div>' +
+    '<label>Description <span class="rq">(required)</span></label><input id="h3" maxlength="200" placeholder="e.g. Eid-ul-Fitr, Victory Day"><div class="mu" style="margin-top:8px">This text becomes the remarks in everyone\u2019s attendance on those dates. Weekends (Friday) inside the range are counted as holiday too, so the list stays one row.</div>' +
     '<div id="me" class="err" style="margin-top:10px"></div><div class="end"><button class="p" id="hs">Add holiday</button></div></div>';
   $('#h1').onchange = () => { if (val('h2') < val('h1')) $('#h2').value = val('h1'); };
   $('#hs').onclick = async () => {
