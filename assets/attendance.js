@@ -255,3 +255,38 @@ async function pgLunch() {
   if ($('#ls')) $('#ls').onclick = () => act(() => call('attLunch', { op: 'start' }), 'Lunch break started');
   if ($('#le')) $('#le').onclick = () => act(() => call('attLunch', { op: 'end' }), 'Lunch break ended');
 }
+
+/* ---------- Holidays: Add Holiday + Holiday List ---------- */
+async function pgHolidayAdd() {
+  const t = dh().date;
+  $('#main').innerHTML = '<div class="bar"><div style="display:block"><h2>Add Holiday</h2><div class="mu">Add a holiday in advance. On those dates everyone\u2019s attendance becomes Holiday automatically.</div></div></div>' +
+    '<div class="box" style="padding:22px;max-width:560px"><div class="row"><div><label>From</label><input type="date" id="h1" value="' + t + '"></div><div><label>To</label><input type="date" id="h2" value="' + t + '"></div></div>' +
+    '<label>Description <span class="rq">(required)</span></label><input id="h3" maxlength="200" placeholder="e.g. Eid-ul-Fitr, Victory Day"><div class="mu" style="margin-top:8px">This text becomes the remarks in everyone\u2019s attendance on those dates. Weekends inside a date range are skipped.</div>' +
+    '<div id="me" class="err" style="margin-top:10px"></div><div class="end"><button class="p" id="hs">Add holiday</button></div></div>';
+  $('#h1').onchange = () => { if (val('h2') < val('h1')) $('#h2').value = val('h1'); };
+  $('#hs').onclick = async () => {
+    if (!val('h1') || !val('h2') || val('h2') < val('h1')) { $('#me').textContent = 'Choose a valid date range.'; return; }
+    if (!val('h3').trim()) { $('#me').textContent = 'Description is required.'; $('#h3').focus(); return; }
+    $('#me').textContent = ''; const back = busy($('#hs'), 'Saving...');
+    try { const r = await call('holidayAdd', { from: val('h1'), to: val('h2'), remarks: val('h3').trim() }); MC = {}; toast('Holiday added'); if (r && r.state) await adopt(r.state); else await refresh(); }
+    catch (e) { $('#me').textContent = e.message; back(); }
+  };
+}
+const HL = { y: '' };
+async function pgHolidayList() {
+  const t = dh().date; if (!HL.y) HL.y = t.slice(0, 4);
+  const stop = loading('Loading holidays'); let list;
+  try { list = (await call('holidayList', { year: HL.y })).holidays; } finally { stop(); }
+  const g = []; // join consecutive days with the same description into one row
+  list.forEach(x => { const l = g[g.length - 1]; if (l && l.remarks === x.remarks && (dObj(x.date) - dObj(l.to)) / 86400000 === 1) { l.to = x.date; l.n++; } else g.push({ from: x.date, to: x.date, remarks: x.remarks, n: 1 }); });
+  const can2 = can('att_holiday_add'), y = +HL.y;
+  $('#main').innerHTML = '<div class="bar"><div style="display:block"><h2>Holiday List</h2><div class="mu">' + list.length + ' holiday day' + (list.length === 1 ? '' : 's') + ' in ' + HL.y + '</div></div>' +
+    '<div><div class="mnav"><button id="hp" aria-label="Previous year">&lsaquo;</button><b>' + HL.y + '</b><button id="hn" aria-label="Next year">&rsaquo;</button></div>' + (can2 ? '<a class="btn p" href="holiday-add.html">Add holiday</a>' : '') + '</div></div>' +
+    (g.length ? '<div class="aw"><div class="at"><table class="att sm"><thead><tr><th>Date</th><th>Day</th><th>Days</th><th>Description</th><th>Status</th>' + (can2 ? '<th></th>' : '') + '</tr></thead><tbody>' +
+      g.map((x, i) => { const one = x.from === x.to, st = x.to < t ? 'Past' : x.from > t ? 'Upcoming' : 'Now';
+        return '<tr class="ar r-wn"><td style="white-space:nowrap">' + fDay(x.from) + (one ? '' : '<small>to ' + fDay(x.to) + '</small>') + '</td><td>' + DOW[dObj(x.from).getDay()] + (one ? '' : ' - ' + DOW[dObj(x.to).getDay()]) + '</td><td>' + x.n + '</td><td class="l">' + esc(x.remarks) + '</td><td><span class="pill">' + st + '</span></td>' + (can2 ? '<td><button class="s d" data-i="' + i + '">Delete</button></td>' : '') + '</tr>'; }).join('') + '</tbody></table></div></div>'
+      : '<div class="box empty">No holidays added for ' + HL.y + '.</div>');
+  $('#hp').onclick = () => { HL.y = String(y - 1); window.redraw(); };
+  $('#hn').onclick = () => { HL.y = String(y + 1); window.redraw(); };
+  document.querySelectorAll('button[data-i]').forEach(b => b.onclick = async () => { const x = g[+b.dataset.i]; if (await ask('Delete the holiday "' + x.remarks + '" (' + fDay(x.from) + (x.from === x.to ? '' : ' to ' + fDay(x.to)) + ')? Attendance on those days goes back to normal.', 'Delete', true)) act(() => call('holidayDel', { from: x.from, to: x.to }), 'Holiday deleted'); });
+}

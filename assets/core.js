@@ -7,6 +7,7 @@ const PERM_SECTIONS = [
   { id: 'tasks', title: 'Tasks', tab: 'tab_tasks', items: [['tasks_view_all', 'See everyone\u2019s tasks'], ['tasks_create', 'Create tasks (for themselves)'], ['tasks_assign_others', 'Assign tasks to other people'], ['tasks_edit_all', 'Edit any task'], ['tasks_delete', 'Delete tasks'], ['tasks_status_own', 'Change the status of their own tasks'], ['tasks_reopen', 'Reopen completed tasks (off for everyone by default)']] },
   { id: 'reviews', title: 'Reviews', tab: 'tab_reviews', items: [['reviews_view_all', 'See everyone\u2019s reviews'], ['reviews_give', 'Give ratings and reviews (master switch)'], ['reviews_juniors', 'Review people junior to this role'], ['reviews_peers', 'Review people at the same level'], ['reviews_delete_own', 'Delete reviews they wrote'], ['reviews_delete_any', 'Delete any review']] },
   { id: 'attendance', title: 'Attendance', tab: 'tab_attendance', items: [['att_checkin', 'Check in (record their own IN time)'], ['att_out', 'Out Time menu: record when they leave the office'], ['att_lunch', 'Lunch Break menu: start and end their lunch'], ['att_view_all', 'See everyone\u2019s attendance (otherwise only their own)'], ['att_edit_own', 'Correct their own times (last 7 days)'], ['att_edit', 'Correct anyone\u2019s times and remarks'], ['att_mark', 'Show the "Mark leave / holiday" button: set Leave, Holiday, Absent, Present or unlock a missed day'], ['att_settings', 'Show the "Office hours" button: set office IN time, OUT time and lunch break for each month'], ['att_export', 'Download attendance as a CSV file']] },
+  { id: 'holiday', title: 'Holiday', tab: null, items: [['att_holiday_add', 'Add Holiday menu: add holidays in advance (everyone\u2019s attendance becomes Holiday on those dates) and delete them'], ['att_holiday_view', 'Holiday List menu: see all holidays']] },
   { id: 'team', title: 'Employees', tab: 'tab_team', items: [['team_profiles', 'Open other people\u2019s profiles'], ['team_ratings', 'See ratings in the list']] },
   { id: 'projects', title: 'Projects', tab: 'tab_projects', items: [['projects_view_all', 'See all projects (otherwise only the ones they are assigned to)'], ['projects_create', 'Create new projects'], ['projects_edit', 'Edit and archive projects'], ['projects_assign', 'Assign people to projects'], ['projects_delete', 'Delete projects']] },
   { id: 'qr', title: 'QR Codes', tab: 'tab_qr', items: [['qr_create', 'Create QR codes'], ['qr_view_all', 'See everyone\u2019s QR codes (otherwise only their own)'], ['qr_download', 'Download QR codes'], ['qr_delete_own', 'Delete QR codes they created'], ['qr_delete_any', 'Delete any QR code']] },
@@ -25,6 +26,7 @@ const IC = {
   qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h3M20 17v4"/>',
   barcode: '<path d="M4 5v14M7 5v14M11 5v14M14 5v14M17 5v14M20 5v14"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  holiday: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M12 14l1 2 2 .3-1.5 1.4.4 2-1.9-1-1.9 1 .4-2L9 16.3l2-.3z"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   chev: '<path d="M6 9l6 6 6-6"/>'
 };
@@ -155,6 +157,7 @@ function navHTML(page) {
   if (can('tab_team')) nav.push(['team', 'Employees', 'team']);
   if (can('tab_projects')) nav.push(['projects', 'Projects', 'projects']);
   if (can('tab_attendance')) nav.push(['attendance', 'Attendance', 'clock', [['attendance', 'Attendance List', true], ['outtime', 'Out Time', can('att_out')], ['lunch', 'Lunch Break', can('att_lunch')]].filter(x => x[2])]);
+  if (can('att_holiday_add') || can('att_holiday_view')) nav.push(['holiday', 'Holiday', 'holiday', [['holiday-add', 'Add Holiday', can('att_holiday_add')], ['holiday-list', 'Holiday List', can('att_holiday_view')]].filter(x => x[2])]);
   if (can('tab_qr')) nav.push(['qr', 'QR Codes', 'qr']);
   if (can('tab_barcodes')) nav.push(['barcodes', 'Barcodes', 'barcode']);
   if (isSA()) nav.push(['roles', 'Roles and access', 'shield']);
