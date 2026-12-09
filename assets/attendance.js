@@ -10,7 +10,15 @@ const dObj = s => new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
 const fDay = s => { const d = dObj(s); return p2(d.getDate()) + ' ' + MON[d.getMonth()].slice(0, 3) + ' ' + d.getFullYear(); };
 const lunchSec = r => r && r.lunchStart && r.lunchEnd ? Math.max(0, tm(r.lunchEnd) - tm(r.lunchStart)) : null;
 const workSec = r => r && r.inTime && r.outTime ? Math.max(0, tm(r.outTime) - tm(r.inTime) - (lunchSec(r) || 0)) : null;
-const outOpen = () => dh().time.slice(0, 5) >= (attCfg.end || '00:00');
+const cfg = d => Object.assign({ start: '09:00', end: '18:00', lunchMin: 60, grace: 0 }, attCfg, (attCfg.months || {})[(d || dh().date).slice(0, 7)] || {}); // office hours that apply on a date
+// extra time (seconds) = time before office start + time after office end + the part of the lunch allowance that was not used
+const extraSec = r => {
+  if (!r || !r.inTime || !r.outTime) return null;
+  const c = cfg(r.date), S = tm(c.start), E = tm(c.end), a = tm(r.inTime), o = tm(r.outTime), lu = lunchSec(r);
+  return Math.max(0, Math.min(S, o) - a) + Math.max(0, o - Math.max(E, a)) + (lu != null ? Math.max(0, c.lunchMin * 60 - lu) : 0);
+};
+const liveExtra = (r, now) => !r || !r.inTime ? null : extraSec(Object.assign({}, r, { outTime: r.outTime || now }));
+const outOpen = () => dh().time.slice(0, 5) >= cfg().end;
 const startOf = e => { const u = users.find(x => x.email === e) || {}, a = attCfg.trackFrom || '0000-00-00', j = /^\d{4}-\d{2}-\d{2}$/.test(u.joiningDate || '') ? u.joiningDate : ''; return j && j > a ? j : a; };
 const myToday = () => att.find(x => x.email === me.email && x.date === dh().date) || null;
 const attFrom = () => { const d = dh().date, y = +d.slice(0, 4), m = +d.slice(5, 7); return (m === 1 ? (y - 1) + '-12' : y + '-' + p2(m - 1)) + '-01'; };
@@ -25,15 +33,17 @@ function dayInfo(date, email, recs) {
   if (r && (r.status === 'Leave' || r.status === 'Absent')) { s = r.status; rem = r.remarks; }
   else if (r && r.inTime) { s = 'Present'; rem = r.remarks || (h ? h.remarks : ''); }
   else if (r && r.status === 'Holiday') { s = 'Holiday'; rem = r.remarks; }
+  else if (r && r.status === 'Weekend') { s = 'Weekend'; rem = r.remarks; }
   else if (h) { s = 'Holiday'; rem = h.remarks; }
   else if (wk) { s = 'Weekend'; rem = r ? r.remarks : ''; }
   else if (date === t) s = 'Pending';
   else if (date < t && date >= startOf(email) && ((users.find(x => x.email === email) || {}).att || recs.some(x => x.email === email && (x.inTime || x.status)))) { s = 'Absent'; rem = r ? r.remarks : ''; } // not ticked = absent
   else { s = 'None'; rem = r ? r.remarks : ''; }
-  return { date: date, email: email, s: s, rem: rem || '', r: r || null, late: r && r.inTime ? Number(r.late) || 0 : 0, fut: date > t };
+  return { date: date, email: email, s: s, rem: rem || '', r: r || null, late: r && r.inTime ? Math.max(0, Math.floor(tm(r.inTime) / 60) - Math.floor(tm(cfg(date).start) / 60) - (cfg(date).grace || 0)) : 0, fut: date > t };
 }
 const SC = { Present: 'ok', Weekend: 'mu', Leave: 'er', Holiday: 'wn', Absent: 'er', Pending: 'ac', None: 'no' };
-const lab = x => x.s === 'Pending' ? 'Today' : x.s === 'None' ? '' : x.s;
+const isOpen = x => !!(x.r && x.r.status === 'Open' && !x.r.inTime && x.date < dh().date);
+const lab = x => x.s === 'Pending' ? 'Today' : x.s === 'None' ? '' : x.s + (isOpen(x) ? ' (unlocked)' : '');
 async function monthRecs(m) {
   if (m + '-01' >= attFrom()) return att.filter(x => x.date.slice(0, 7) === m);
   if (!MC[m]) { const stop = loading('Loading month'); try { MC[m] = (await call('attMonth', { month: m })).records; } finally { stop(); } }
@@ -45,7 +55,7 @@ let MC = {}, CUR = [];
 const AF = { m: '', who: '', s: 'all', n: 150, open: false, focus: '', scroll: false };
 function hero() {
   const r = myToday(), canIn = can('att_checkin'); if (!canIn && !r) return '';
-  const r0 = r || {}, lt = Number(r0.late) || 0, lu = lunchSec(r0), run = r0.lunchStart && !r0.lunchEnd, tile = (l, v, x, id) => '<div class="ht"><span>' + l + '</span><b' + (id ? ' id="' + id + '"' : '') + '>' + (v || '--:--') + '</b>' + (x ? '<em>' + x + '</em>' : '') + '</div>';
+  const r0 = r || {}, ex = liveExtra(r0, dh().time), lt = Number(r0.late) || 0, lu = lunchSec(r0), run = r0.lunchStart && !r0.lunchEnd, tile = (l, v, x, id) => '<div class="ht"><span>' + l + '</span><b' + (id ? ' id="' + id + '"' : '') + '>' + (v || '--:--') + '</b>' + (x ? '<em>' + x + '</em>' : '') + '</div>';
   let btn = '', note = '';
   if (!r0.inTime) { if (canIn) btn = '<button class="p big" id="ci">Check in</button>'; }
   else if (r0.outTime) note = '<div class="msg">You are done for today. See you tomorrow.</div>';
@@ -53,17 +63,18 @@ function hero() {
     if (run && can('att_lunch')) btn += '<button class="p big" id="le">End lunch</button>';
     else if (!r0.lunchStart && can('att_lunch')) btn += '<button class="big" id="ls">Start lunch</button>';
     if (!run && can('att_out') && outOpen()) btn += '<button class="out big" id="co">Check out</button>';
-    if (!run && can('att_out') && !outOpen()) note = '<div class="msg">Out time opens at ' + fT(attCfg.end) + '.</div>';
+    if (!run && can('att_out') && !outOpen()) note = '<div class="msg">Out time opens at ' + fT(cfg().end) + '.</div>';
     if (run && can('att_out')) note = '<div class="msg">End your lunch to check out.</div>';
   }
   return '<div class="hero"><div><small>' + greet() + ', ' + esc(me.name.split(' ')[0]) + '</small><div class="clk" id="clk"></div><div class="hd">' + DOW[dObj(dh().date).getDay()] + ', ' + fDay(dh().date) + ' &middot; Dhaka time</div>' + note + '</div>' +
-    '<div class="hr">' + tile('IN time', fT(r0.inTime), lt ? fD(lt * 60) + ' late' : r0.inTime ? 'On time' : '') + tile('Lunch', run ? '00:00' : lu != null ? fD(lu) : '', run ? 'running' : '', run ? 'lt' : '') + tile('Out time', fT(r0.outTime)) + (btn ? '<div class="hb">' + btn + '</div>' : '') + '</div></div>';
+    '<div class="hr">' + tile('IN time', fT(r0.inTime), lt ? fD(lt * 60) + ' late' : r0.inTime ? 'On time' : '') + tile('Lunch', run ? '00:00' : lu != null ? fD(lu) : '', run ? 'running' : '', run ? 'lt' : '') + tile('Out time', fT(r0.outTime)) + tile('Extra time', ex == null ? '' : fD(ex), '', 'xt') + (btn ? '<div class="hb">' + btn + '</div>' : '') + '</div></div>';
 }
 function heroBind() {
   const r = myToday() || {};
   TICK.length = 0;
   if (r.lunchStart && !r.lunchEnd) TICK.push(n => { const e = Math.max(0, tm(n.time) - tm(r.lunchStart)); if ($('#lt')) $('#lt').textContent = Math.floor(e / 60) + ':' + p2(e % 60); });
   if (r.inTime && !r.outTime && can('att_out') && !outOpen()) TICK.push(n => { if (outOpen()) window.redraw(); });
+  if (r.inTime && !r.outTime) TICK.push(n => { if ($('#xt')) $('#xt').textContent = fD(liveExtra(r, n.time)); });
   startTick();
   if ($('#ci')) $('#ci').onclick = () => act(() => call('attIn'), 'Checked in. Have a great day!');
   if ($('#ls')) $('#ls').onclick = () => act(() => call('attLunch', { op: 'start' }), 'Lunch break started');
@@ -83,7 +94,7 @@ async function pgList() {
   const shown = list.filter(x => AF.s === 'all' || (AF.s === 'Late' ? isL(x) : x.s === AF.s)); CUR = shown;
   const canE = can('att_edit') || can('att_edit_own'), stat = (v, l) => '<div class="stat"><b>' + v + '</b><span>' + l + '</span></div>';
   const lim = new Date(+t.date.slice(0, 4), +t.date.slice(5, 7), 1), limKey = lim.getFullYear() + '-' + p2(lim.getMonth() + 1), nx = new Date(y, mo, 1), nm2 = nx.getFullYear() + '-' + p2(nx.getMonth() + 1), pv = new Date(y, mo - 2, 1), pm2 = pv.getFullYear() + '-' + p2(pv.getMonth() + 1);
-  let h = hero() + '<div class="bar"><div style="display:block"><h2>Attendance</h2><div class="mu">' + (many ? 'Everyone' : esc(nm(AF.who))) + ' &middot; ' + MON[mo - 1] + ' ' + y + '</div></div><div>' + (can('att_mark') ? '<button onclick="markForm()">Mark leave / holiday</button>' : '') + (can('att_export') ? '<button onclick="exportCsv()">Download CSV</button>' : '') + '</div></div>' +
+  let h = hero() + '<div class="bar"><div style="display:block"><h2>Attendance</h2><div class="mu">' + (many ? 'Everyone' : esc(nm(AF.who))) + ' &middot; ' + MON[mo - 1] + ' ' + y + '</div></div><div>' + (can('att_settings') ? '<button onclick="cfgForm()">Office hours</button>' : '') + (can('att_mark') ? '<button onclick="markForm()">Mark leave / holiday</button>' : '') + (can('att_export') ? '<button onclick="exportCsv()">Download CSV</button>' : '') + '</div></div>' +
     '<div class="stats">' + stat(pr.length, 'Present') + stat(pr.length ? Math.round((pr.length - N(isL)) * 100 / pr.length) + '%' : '-', 'On time') + stat(N(isL), 'Late') + stat(N(x => x.s === 'Leave'), 'Leave') + stat(N(x => x.s === 'Absent'), 'Absent') + stat(avgIn == null ? '-' : fT(p2(Math.floor(avgIn / 3600)) + ':' + p2(Math.floor(avgIn % 3600 / 60))), 'Average IN') + '</div>' +
     '<div class="cal"><div class="atb" style="margin:0 0 14px"><div class="mnav"><button id="mp" aria-label="Previous month">&lsaquo;</button><b>' + MON[mo - 1] + ' ' + y + '</b><button id="mn" aria-label="Next month"' + (nm2 <= limKey ? '' : ' disabled') + '>&rsaquo;</button></div>' + (AF.m !== t.date.slice(0, 7) ? '<button class="s" id="mt">This month</button>' : '') +
     (all ? '<select id="aw"><option value="*">Everyone</option>' + tracked.slice().sort((a, b) => a.name.localeCompare(b.name)).map(u => '<option value="' + esc(u.email) + '"' + (u.email === AF.who ? ' selected' : '') + '>' + esc(u.name) + '</option>').join('') + '</select>' : '') +
@@ -91,7 +102,7 @@ async function pgList() {
     '<div class="lgd"><span class="ok">Present</span><span class="wn2">Late</span><span class="er">Leave / Absent</span><span class="wn">Holiday</span><span class="mu">Weekend</span></div></div>';
   if (AF.open) {
     h += '<div id="sheet" class="sheet"><div class="bar" style="margin-bottom:10px"><div style="display:block"><h3 style="margin:0">Attendance sheet</h3><div class="mu">' + MON[mo - 1] + ' ' + y + (many ? ' &middot; everyone' : ' &middot; ' + esc(nm(AF.who))) + '</div></div><div class="chips">' + chips.map(c => '<button class="chip' + (AF.s === c[0] ? ' on' : '') + '" data-s="' + c[0] + '">' + c[1] + '<b>' + c[2] + '</b></button>').join('') + '</div></div>' +
-      (shown.length ? '<div class="aw"><div class="am">' + MON[mo - 1] + '</div><div class="at"><table class="att"><thead><tr><th>Date</th><th>Attend</th><th>Name</th><th>Status</th><th>Remarks</th><th>IN time</th><th>Out time</th><th>Lunch break</th><th>Late</th>' + (canE ? '<th></th>' : '') + '</tr></thead><tbody>' + shown.slice(0, AF.n).map((x, i) => rowH(x, i, canE)).join('') + '</tbody></table></div></div>' +
+      (shown.length ? '<div class="aw"><div class="am">' + MON[mo - 1] + '</div><div class="at"><table class="att"><thead><tr><th>Date</th><th>Attend</th><th>Name</th><th>Status</th><th>Remarks</th><th>IN time</th><th>Out time</th><th>Lunch break</th><th>Late</th><th>Extra time</th>' + (canE ? '<th></th>' : '') + '</tr></thead><tbody>' + shown.slice(0, AF.n).map((x, i) => rowH(x, i, canE)).join('') + '</tbody></table></div></div>' +
         (shown.length > AF.n ? '<div style="text-align:center;margin-top:12px"><button id="more">Show more (' + (shown.length - AF.n) + ')</button></div>' : '') : '<div class="box empty">Nothing to show.</div>') + '</div>';
   }
   $('#main').innerHTML = h;
@@ -123,33 +134,72 @@ function calH(recs, ppl, many, y, mo, days, t) {
   return '<div class="cal7">' + c + '</div>';
 }
 function rowH(x, i, canE) {
-  const c = SC[x.s], r = x.r || {}, lu = lunchSec(r), over = lu != null && lu > attCfg.lunchMin * 60, pre = x.s === 'Present', tick = x.email === me.email && x.date === dh().date && !r.inTime && x.s !== 'Leave' && can('att_checkin');
-  const lunch = !r.lunchStart && r.outTime ? '<span class="mu">No lunch break</span>' : r.lunchStart && !r.lunchEnd ? '<span class="pill wn">On lunch</span>' : lu != null ? '<div class="lc' + (over ? ' over' : '') + '"><b>' + fD(lu) + (over ? ' (+' + fD(lu - attCfg.lunchMin * 60) + ')' : '') + '</b><small>' + fT(r.lunchStart) + ' - ' + fT(r.lunchEnd) + '</small></div>' : '';
+  const c = SC[x.s], r = x.r || {}, lu = lunchSec(r), over = lu != null && lu > cfg(x.date).lunchMin * 60, pre = x.s === 'Present', tick = x.email === me.email && x.date === dh().date && !r.inTime && x.s !== 'Leave' && can('att_checkin'), tickP = x.email === me.email && isOpen(x) && can('att_checkin');
+  const lunch = !r.lunchStart && r.outTime ? '<span class="mu">No lunch break</span>' : r.lunchStart && !r.lunchEnd ? '<span class="pill wn">On lunch</span>' : lu != null ? '<div class="lc' + (over ? ' over' : '') + '"><b>' + fD(lu) + (over ? ' (+' + fD(lu - cfg(x.date).lunchMin * 60) + ')' : '') + '</b><small>' + fT(r.lunchStart) + ' - ' + fT(r.lunchEnd) + '</small></div>' : '';
   const late = pre ? (x.late > 0 ? '<span class="pill wn">' + fD(x.late * 60) + ' late</span>' : '<span class="pill ok">On time</span>') : '';
-  return '<tr data-d="' + x.date + '" class="ar r-' + c + (x.s === 'Absent' ? ' ab' : '') + (x.fut ? ' fut' : '') + '"><td style="white-space:nowrap">' + fDay(x.date) + '<small>' + DOW[dObj(x.date).getDay()] + '</small></td><td>' + (tick ? '<span class="ck2 tick" role="checkbox" aria-checked="false" tabindex="0" title="Tick to mark your attendance" onclick="tickIn()" onkeydown="if(event.key===\'Enter\'||event.key===\' \')tickIn()"></span>' : '<span class="ck2' + (pre ? ' on' : '') + '">' + (pre ? '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '') + '</span>') + '</td><td class="l">' + who(x.name) + '</td><td><span class="sp">' + lab(x) + '</span></td><td>' + esc(x.rem) + '</td><td>' + (pre ? '<b>' + fT(r.inTime) + '</b>' : r.inTime ? fT(r.inTime) : '') + '</td><td>' + fT(r.outTime) + '</td><td>' + lunch + '</td><td>' + late + '</td>' + (canE ? '<td>' + (mayEdit(x) ? '<button class="s" onclick="editRow(' + i + ')">Edit</button>' : '') + '</td>' : '') + '</tr>';
+  return '<tr data-d="' + x.date + '" class="ar r-' + c + (x.s === 'Absent' ? ' ab' : '') + (x.fut ? ' fut' : '') + '"><td style="white-space:nowrap">' + fDay(x.date) + '<small>' + DOW[dObj(x.date).getDay()] + '</small></td><td>' + (tickP ? '<span class="ck2 tick" role="checkbox" aria-checked="false" tabindex="0" title="Unlocked by admin: tick to add your attendance" onclick="tickPast(' + i + ')" onkeydown="if(event.key===\'Enter\'||event.key===\' \')tickPast(' + i + ')"></span>' : tick ? '<span class="ck2 tick" role="checkbox" aria-checked="false" tabindex="0" title="Tick to mark your attendance" onclick="tickIn()" onkeydown="if(event.key===\'Enter\'||event.key===\' \')tickIn()"></span>' : '<span class="ck2' + (pre ? ' on' : '') + '">' + (pre ? '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '') + '</span>') + '</td><td class="l">' + who(x.name) + '</td><td><span class="sp">' + lab(x) + '</span></td><td>' + esc(x.rem) + '</td><td>' + (pre ? '<b>' + fT(r.inTime) + '</b>' : r.inTime ? fT(r.inTime) : '') + '</td><td>' + fT(r.outTime) + '</td><td>' + lunch + '</td><td>' + late + '</td><td>' + (pre && extraSec(r) ? '<span class="pill ok">' + fD(extraSec(r)) + '</span>' : '') + '</td>' + (canE ? '<td>' + (mayEdit(x) ? '<button class="s" onclick="editRow(' + i + ')">Edit</button>' : '') + '</td>' : '') + '</tr>';
 }
 const mayEdit = x => can('att_edit') || (can('att_edit_own') && x.email === me.email && x.date <= dh().date && (dObj(dh().date) - dObj(x.date)) / 86400000 <= (attCfg.editDays || 7));
 async function tickIn() { if (await ask('Mark your attendance for today? Your IN time is recorded now. You can fix it later from Edit.', 'Yes, mark attendance')) act(() => call('attIn'), 'Attendance marked. Have a great day!'); }
+function tickPast(i) {
+  const x = CUR[i]; if (!x || !isOpen(x)) return;
+  modal('<h3>Add attendance</h3><div class="mu">' + esc(x.name) + ' &middot; ' + fDay(x.date) + '</div><div class="msg" style="margin:8px 0">Your admin unlocked this day. Enter the time you really came.</div><div class="row"><div><label>IN time</label><input type="time" id="p1" value="' + esc(cfg(x.date).start) + '"></div><div><label>Out time <span class="mu">(optional)</span></label><input type="time" id="p2"></div></div>' +
+    '<label>Remarks <span class="rq">(required)</span></label><input id="p3" maxlength="200" placeholder="Why was it missed?">' +
+    '<div class="end"><button onclick="closeM()">Cancel</button><button class="p" id="sv">Save attendance</button></div>');
+  $('#sv').onclick = () => {
+    if (!val('p1')) { $('#me').textContent = 'Add your IN time.'; return; }
+    if (!val('p3').trim()) { $('#me').textContent = 'Remarks are required.'; $('#p3').focus(); return; }
+    MC = {}; submit('attSelf', { date: x.date, inTime: val('p1'), outTime: val('p2'), remarks: val('p3') }, 'Attendance added');
+  };
+}
 function editRow(i) {
-  const x = CUR[i], r = x.r || {}, v = t => esc(String(t || '').slice(0, 5)), full = can('att_edit');
+  const x = CUR[i], r = x.r || {}, v = t => esc(String(t || '').slice(0, 5)), full = can('att_edit'), st0 = ['Leave', 'Weekend', 'Holiday'].indexOf(r.status) > -1 ? r.status : '';
   modal('<h3>Edit attendance</h3><div class="mu">' + esc(x.name) + ' &middot; ' + fDay(x.date) + '</div><div class="row"><div><label>IN time</label><input type="time" id="e1" value="' + v(r.inTime) + '"></div>' + (full ? '<div><label>Out time</label><input type="time" id="e2" value="' + v(r.outTime) + '"></div>' : '') + '</div>' +
     (full ? '<div class="row"><div><label>Lunch start</label><input type="time" id="e3" value="' + v(r.lunchStart) + '"></div><div><label>Lunch end</label><input type="time" id="e4" value="' + v(r.lunchEnd) + '"></div></div>' : '') +
-    '<label>Remarks <span class="mu">(optional)</span></label><input id="e5" maxlength="200" value="' + esc(r.remarks) + '">' + (full ? '' : '<div class="mu" style="margin-top:8px">Lunch and out time are recorded from the Lunch Break and Out Time menus.</div>') +
+    '<label>Total extra time <span class="mu">(before IN time, after OUT time, unused lunch)</span></label><input id="e6" disabled placeholder="--">' +
+    (full ? '<label>Status</label><div id="e7w" class="stw"><select id="e7"><option value="">Normal day (no status)</option><option value="Leave">Leave</option><option value="Weekend">Weekend</option><option value="Holiday">Holiday</option></select></div>' : '') +
+    '<label id="e5l">Remarks <span class="mu">(optional)</span></label><input id="e5" maxlength="200" value="' + esc(r.remarks) + '">' + (full ? '' : '<div class="mu" style="margin-top:8px">Lunch and out time are recorded from the Lunch Break and Out Time menus.</div>') +
     '<div class="end"><button onclick="closeM()">Cancel</button><button class="p" id="sv">Save</button></div>');
-  $('#sv').onclick = () => { MC = {}; submit('attEdit', { date: x.date, email: x.email, inTime: val('e1'), outTime: full ? val('e2') : '', lunchStart: full ? val('e3') : '', lunchEnd: full ? val('e4') : '', remarks: val('e5') }, 'Attendance saved'); };
+  const sel = $('#e7'), T4 = ['e1', 'e2', 'e3', 'e4'];
+  const calcX = () => { const a = val('e1'), b = full ? val('e2') : String(r.outTime || '').slice(0, 5); if (!a || !b) return ''; return fD(extraSec({ date: x.date, inTime: a, outTime: b, lunchStart: full ? val('e3') : r.lunchStart, lunchEnd: full ? val('e4') : r.lunchEnd })); };
+  const apply = () => {
+    const s = sel ? sel.value : '', off = !!s;
+    // a status (Leave / Weekend / Holiday) means the person did not work: times are switched off and cleared, remarks become required
+    T4.forEach(id => { const el = $('#' + id); if (!el) return; if (off) { if (!el.disabled) el.dataset.v = el.value; el.value = ''; el.disabled = true; } else if (el.disabled) { el.value = el.dataset.v || ''; el.disabled = false; } });
+    if (sel) { $('#e7w').className = 'stw' + (s ? ' s-' + s.toLowerCase() : ''); $('#e5l').innerHTML = off ? 'Remarks <span class="rq">(required)</span>' : 'Remarks <span class="mu">(optional)</span>'; }
+    $('#e6').value = off ? '' : calcX();
+  };
+  if (sel) { sel.value = st0; sel.onchange = apply; }
+  ['e1', 'e2', 'e3', 'e4'].forEach(id => { if ($('#' + id)) $('#' + id).oninput = apply; });
+  apply();
+  $('#sv').onclick = () => {
+    const s = sel ? sel.value : '';
+    if (s && !val('e5').trim()) { $('#me').textContent = 'Remarks are required when you choose ' + s + '.'; $('#e5').focus(); return; }
+    MC = {}; submit('attEdit', { date: x.date, email: x.email, status: s, inTime: val('e1'), outTime: full ? val('e2') : '', lunchStart: full ? val('e3') : '', lunchEnd: full ? val('e4') : '', remarks: val('e5') }, 'Attendance saved');
+  };
+}
+function cfgForm() {
+  modal('<h3>Office hours</h3><div class="mu">Set the office time for one month. A month without a setting uses 09:00 AM to 06:00 PM and a 60 minute lunch.</div><label>Month</label><input type="month" id="c0" value="' + (AF.m || dh().date.slice(0, 7)) + '">' +
+    '<div class="row"><div><label>Office IN time</label><input type="time" id="c1"></div><div><label>Office OUT time</label><input type="time" id="c2"></div></div><label>Lunch break (minutes)</label><input type="number" id="c3" min="0" max="240" step="5"><div class="mu" id="c4" style="margin-top:6px"></div>' +
+    '<div class="end"><button onclick="closeM()">Cancel</button><button id="cr">Back to default</button><button class="p" id="sv">Save</button></div>');
+  const fill = () => { const m = val('c0'), c = cfg(m + '-01'); $('#c1').value = String(c.start).slice(0, 5); $('#c2').value = String(c.end).slice(0, 5); $('#c3').value = c.lunchMin; $('#c4').textContent = (attCfg.months || {})[m] ? 'This month has its own office hours.' : 'This month uses the default office hours.'; };
+  $('#c0').onchange = fill; fill();
+  $('#sv').onclick = () => { if (!val('c0') || !val('c1') || !val('c2') || val('c3') === '') { $('#me').textContent = 'Fill in the month, both times and the lunch minutes.'; return; } MC = {}; submit('attCfgSave', { month: val('c0'), start: val('c1'), end: val('c2'), lunchMin: val('c3') }, 'Office hours saved'); };
+  $('#cr').onclick = () => { if (!val('c0')) return; MC = {}; submit('attCfgSave', { month: val('c0'), reset: true }, 'Back to default office hours'); };
 }
 function markForm() {
   const t = dh().date;
   modal('<h3>Mark leave or holiday</h3><label>Who</label><select id="k1"><option value="*">Everyone (holiday)</option>' + users.filter(u => u.active).map(u => '<option value="' + esc(u.email) + '">' + esc(u.name) + '</option>').join('') + '</select>' +
-    '<label>What</label><select id="k2"><option value="Holiday">Holiday</option><option value="Leave">Leave</option><option value="Absent">Absent</option><option value="">Clear the mark</option></select>' +
+    '<label>What</label><select id="k2"><option value="Holiday">Holiday</option><option value="Leave">Leave</option><option value="Absent">Absent</option><option value="Present">Present (admin marks present)</option><option value="Open">Unlock (person adds own attendance)</option><option value="">Clear the mark / lock again</option></select>' +
     '<div class="row"><div><label>From</label><input type="date" id="k3" value="' + t + '"></div><div><label>To</label><input type="date" id="k4" value="' + t + '"></div></div>' +
-    '<label>Remarks <span class="mu">(e.g. Durga Puja, EL-3)</span></label><input id="k5" maxlength="200"><div class="end"><button onclick="closeM()">Cancel</button><button class="p" id="sv">Save</button></div>');
+    '<label>IN time <span class="mu">(only for Present)</span></label><input type="time" id="k6" value="' + esc(cfg(t).start) + '"><label id="k5l">Remarks <span class="rq">(required)</span></label><input id="k5" maxlength="200" placeholder="e.g. Durga Puja, EL-3"><div class="end"><button onclick="closeM()">Cancel</button><button class="p" id="sv">Save</button></div>');
   $('#k3').onchange = () => { if (val('k4') < val('k3')) $('#k4').value = val('k3'); };
-  $('#sv').onclick = () => { if (val('k1') === '*' && val('k2') && val('k2') !== 'Holiday') { $('#me').textContent = 'Only a holiday can be set for everyone. Pick a person for Leave or Absent.'; return; } MC = {}; submit('attMark', { email: val('k1'), status: val('k2'), from: val('k3'), to: val('k4'), remarks: val('k5') }, 'Saved'); };
+  $('#k2').onchange = () => { $('#k5l').innerHTML = val('k2') ? 'Remarks <span class="rq">(required)</span>' : 'Remarks <span class="mu">(optional)</span>'; };
+  $('#sv').onclick = () => { if (val('k1') === '*' && val('k2') && val('k2') !== 'Holiday') { $('#me').textContent = 'Only a holiday can be set for everyone. Pick a person for the other options.'; return; } if (val('k2') && !val('k5').trim()) { $('#me').textContent = 'Remarks are required.'; $('#k5').focus(); return; } MC = {}; submit('attMark', { email: val('k1'), status: val('k2'), from: val('k3'), to: val('k4'), inTime: val('k6'), remarks: val('k5') }, 'Saved'); };
 }
 function exportCsv() {
-  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"', r = ['Date,Name,Status,Remarks,IN time,Out time,Lunch (min),Late (min)'];
-  CUR.forEach(x => { const rc = x.r || {}, lu = lunchSec(rc); r.push([x.date, x.name, lab(x), x.rem, fT(rc.inTime), fT(rc.outTime), lu == null ? '' : Math.round(lu / 60), x.s === 'Present' ? x.late : ''].map(q).join(',')); });
+  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"', r = ['Date,Name,Status,Remarks,IN time,Out time,Lunch (min),Late (min),Extra (min)'];
+  CUR.forEach(x => { const rc = x.r || {}, lu = lunchSec(rc); r.push([x.date, x.name, lab(x), x.rem, fT(rc.inTime), fT(rc.outTime), lu == null ? '' : Math.round(lu / 60), x.s === 'Present' ? x.late : '', extraSec(rc) ? Math.round(extraSec(rc) / 60) : ''].map(q).join(',')); });
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + r.join('\n')], { type: 'text/csv' })); a.download = 'attendance-' + AF.m + '.csv'; document.body.appendChild(a); a.click(); a.remove();
 }
 
@@ -169,15 +219,15 @@ async function pgOut() {
   if (!r.inTime) body = '<div class="msg">You have not checked in today, so there is no out time to record.</div>' + (can('att_checkin') ? '<button class="p big" id="ci" style="margin-top:14px">Check in now</button>' : '');
   else if (r.outTime) body = '<div class="msg">You have left the office. See you tomorrow.</div>';
   else if (lunchOpen) body = '<div class="msg">Your lunch break is still running. End it before you check out.</div>' + (can('att_lunch') ? '<div class="acts"><a class="btn s" href="lunch.html">Go to lunch break</a></div>' : '');
-  else if (!outOpen()) body = '<div class="msg">Out time opens at ' + fT(attCfg.end) + '. Come back after office hours to check out.</div>';
+  else if (!outOpen()) body = '<div class="msg">Out time opens at ' + fT(cfg().end) + '. Come back after office hours to check out.</div>';
   else body = '<button class="out big" id="co" style="margin-top:14px">Check out and leave office</button>';
   const tile = (l, v, id) => '<div class="ht"><span>' + l + '</span><b' + (id ? ' id="' + id + '"' : '') + '>' + (v || '--:--') + '</b></div>';
   $('#main').innerHTML = '<div class="bar"><div style="display:block"><h2>Out Time</h2><div class="mu">Record the time you leave the office</div></div></div>' +
     '<div class="hero"><div><small>' + greet() + ', ' + esc(me.name.split(' ')[0]) + '</small><div class="clk" id="clk"></div><div class="hd">' + DOW[dObj(dh().date).getDay()] + ', ' + fDay(dh().date) + ' &middot; Dhaka time</div>' + body + '</div>' +
-    '<div class="hr">' + tile('IN time', fT(r.inTime)) + tile('Lunch', lunchSec(r) != null ? fD(lunchSec(r)) : '') + tile('Out time', fT(r.outTime)) + tile(r.outTime ? 'Worked' : 'Worked so far', workSec(r) != null ? fD(workSec(r)) : '', 'wk') + '</div></div>' +
+    '<div class="hr">' + tile('IN time', fT(r.inTime)) + tile('Lunch', lunchSec(r) != null ? fD(lunchSec(r)) : '') + tile('Out time', fT(r.outTime)) + tile(r.outTime ? 'Worked' : 'Worked so far', workSec(r) != null ? fD(workSec(r)) : '', 'wk') + tile('Extra time', r.inTime ? fD(liveExtra(r, dh().time)) : '', 'xt') + '</div></div>' +
     recent([['IN time', x => fT(x.r && x.r.inTime)], ['Out time', x => fT(x.r && x.r.outTime)], ['Worked', x => workSec(x.r) != null ? fD(workSec(x.r)) : '']].map(c => c));
   TICK.length = 0;
-  if (r.inTime && !r.outTime) TICK.push(n => { const base = tm(n.time) - tm(r.inTime), ln = r.lunchStart ? (r.lunchEnd ? tm(r.lunchEnd) : tm(n.time)) - tm(r.lunchStart) : 0; if ($('#wk')) $('#wk').textContent = fC(Math.max(0, base - ln)); });
+  if (r.inTime && !r.outTime) TICK.push(n => { const base = tm(n.time) - tm(r.inTime), ln = r.lunchStart ? (r.lunchEnd ? tm(r.lunchEnd) : tm(n.time)) - tm(r.lunchStart) : 0; if ($('#wk')) $('#wk').textContent = fC(Math.max(0, base - ln)); if ($('#xt')) $('#xt').textContent = fD(liveExtra(r, n.time)); });
   if (r.inTime && !r.outTime && !lunchOpen && !outOpen()) TICK.push(n => { if (outOpen()) window.redraw(); });
   startTick();
   if ($('#ci')) $('#ci').onclick = () => act(() => call('attIn'), 'Checked in. Have a great day!');
@@ -186,7 +236,7 @@ async function pgOut() {
 
 /* ---------- Lunch Break ---------- */
 async function pgLunch() {
-  const r = myToday() || {}, allow = attCfg.lunchMin * 60, run = r.lunchStart && !r.lunchEnd, done = r.lunchStart && r.lunchEnd, lu = lunchSec(r), C = 2 * Math.PI * 52;
+  const r = myToday() || {}, allow = cfg().lunchMin * 60, run = r.lunchStart && !r.lunchEnd, done = r.lunchStart && r.lunchEnd, lu = lunchSec(r), C = 2 * Math.PI * 52;
   let note, btn = '';
   if (!r.inTime) note = 'Check in first. Lunch can only be recorded during a working day.';
   else if (r.outTime) note = 'You have already checked out for today.';

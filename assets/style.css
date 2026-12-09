@@ -292,3 +292,9 @@ tr.fl td{animation:flr 1.8s ease}@keyframes flr{0%,55%{background:color-mix(in s
 
 .ck2.tick{--c:var(--ac);cursor:pointer;animation:tk 1.8s ease-in-out infinite;background:var(--card)}.ck2.tick:hover{background:color-mix(in srgb,var(--ac) 25%,var(--card))}
 @keyframes tk{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ac) 45%,transparent)}50%{box-shadow:0 0 0 6px transparent}}
+
+/* attendance edit: status colours + required remarks */
+.stw.s-leave{--c:var(--er)}.stw.s-holiday{--c:var(--wn)}.stw.s-weekend{--c:var(--mu)}
+.stw[class*="s-"] .ddb{border-color:var(--c);background:color-mix(in srgb,var(--c) 13%,var(--card));color:var(--c);font-weight:700}
+.rq{color:var(--er);font-weight:700;font-size:12px}
+#mb input:disabled{opacity:.55;cursor:not-allowed;background:color-mix(in srgb,var(--mu) 8%,var(--card))}
