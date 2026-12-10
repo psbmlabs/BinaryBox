@@ -2,21 +2,21 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Projects - Binary Box Engineers</title>
-<link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="favicon.ico" sizes="any"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="manifest" href="assets/site.webmanifest"><meta name="theme-color" content="#0a0f1e">
-<link rel="stylesheet" href="assets/style.css"></head>
+<link rel="icon" href="../assets/images/favicon.svg" type="image/svg+xml"><link rel="icon" href="../assets/images/favicon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="../assets/images/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="../assets/images/apple-touch-icon.png"><link rel="manifest" href="../assets/site.webmanifest"><meta name="theme-color" content="#0a0f1e">
+<link rel="stylesheet" href="../assets/css/style.css"></head>
 <body>
-<script src="assets/core.js"></script>
+<script src="../assets/js/core.js"></script>
 <script>
 window.NEED = 'tab_projects';
 const PF = { q: '', s: 'active' };
 boot('projects', async () => {
   const canC = can('projects_create'), canE = can('projects_edit'), canA = can('projects_assign'), canD = can('projects_delete');
   const l = projectList.filter(p => (PF.s === 'all' || (PF.s === 'active' ? p.active : !p.active)) && (!PF.q || (p.name + ' ' + p.description).toLowerCase().includes(PF.q.toLowerCase())));
-  const nA = projectList.filter(p => p.active).length, nX = projectList.length - nA;
+  const pp = pgSlice('projects', l, PF.s + '|' + PF.q), nA = projectList.filter(p => p.active).length, nX = projectList.length - nA;
   let h = '<div class="bar"><div><h2>Projects</h2></div>' + (canC ? '<button class="p" onclick="projForm()">New project</button>' : '') + '</div>' +
     '<div class="chips" style="margin-bottom:12px">' + [['active', 'Active', nA], ['archived', 'Archived', nX], ['all', 'All', projectList.length]].filter(c => c[0] !== 'archived' || nX).map(c => '<button class="chip' + (PF.s === c[0] ? ' on' : '') + '" data-s="' + c[0] + '">' + c[1] + '<b>' + c[2] + '</b></button>').join('') + '</div>' +
     '<div class="fl2" style="margin-top:0"><div class="qi"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="pq" placeholder="Search projects" value="' + esc(PF.q) + '"></div></div>';
-  h += l.length ? '<div class="pj-grid">' + l.map((p, i) => card(p, i, canE, canA, canD)).join('') + '</div>' : '<div class="box empty">' + (projectList.length ? 'No projects match.' : (canC ? 'No projects yet. Create the first one.' : 'No projects have been shared with you yet.')) + '</div>';
+  h += l.length ? '<div class="pj-grid">' + pp.items.map((p, i) => card(p, i, canE, canA, canD)).join('') + '</div>' + pgHTML(pp) : '<div class="box empty">' + (projectList.length ? 'No projects match.' : (canC ? 'No projects yet. Create the first one.' : 'No projects have been shared with you yet.')) + '</div>';
   $('#main').innerHTML = h;
   document.querySelectorAll('.chip').forEach(c => c.onclick = () => { PF.s = c.dataset.s; window.redraw(); });
   $('#pq').oninput = e => { PF.q = e.target.value; const p = e.target.selectionStart; window.redraw().then(() => { const i = $('#pq'); i.focus(); i.setSelectionRange(p, p); }); };

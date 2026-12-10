@@ -1,4 +1,6 @@
 /* ====== Apps Script Web app URL (must end with /exec) ====== */
+/* folder helpers: index.html is in the root, every other page is in /pages/ */
+const IN_PAGES = location.pathname.indexOf('/pages/') > -1, PG = IN_PAGES ? '' : 'pages/', HOME = IN_PAGES ? '../index.html' : 'index.html';
 const API_URL = 'https://script.google.com/macros/s/AKfycbzaaduDIQ5m4KKRomi1Zf4d7rzq5XrvaUl6IMaTeo9Or8epags-XBZeRJ-0_nTx_cd1xQ/exec';
 
 /* Every option in the app is a permission, grouped by tab. The Super Admin ticks them per role on the Roles page. */
@@ -34,7 +36,111 @@ const IC = {
 };
 
 let tok = '', me = null, tasks = [], users = [], reviews = [], reports = [], reviewable = [], roles = [], projects = [], projectList = [], codes = [], att = [], attCfg = { start: '09:00', grace: 0, lunchMin: 60, weekend: [5] }, built = false, counted = false;
-try { tok = sessionStorage.getItem('tk') || ''; } catch (e) {}
+/* ---- browser storage: localStorage is shared by every tab of this browser, so a new tab stays signed in.
+   Signing out wipes everything (token, data cache, page caches) in every tab. The session itself lasts 6 hours, like the server. ---- */
+const store = {
+  get(k) { try { return localStorage.getItem('bb:' + k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem('bb:' + k, v); return true; } catch (e) { return false; } },
+  del(k) { try { localStorage.removeItem('bb:' + k); } catch (e) {} }
+};
+function wipe() {
+  try { Object.keys(localStorage).filter(k => k.indexOf('bb:') === 0).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+  try { ['tk', 'cache', 'pv', 'ngo', 'flash'].forEach(k => sessionStorage.removeItem(k)); } catch (e) {}
+}
+tok = store.get('tk') || '';
+if (tok && Date.now() - Number(store.get('tt') || 0) > 6 * 3600 * 1000) { wipe(); tok = ''; } // the server session is over: drop the old copy
+addEventListener('storage', e => { if (e.key === 'bb:tk' && !e.newValue && tok) { tok = ''; location.href = HOME; } }); // signed out in another tab
+
+/* ---- data cache: the last complete state from the server, kept in the browser and refreshed by version ---- */
+const LISTS = ['users', 'tasks', 'reviews', 'reports', 'reviewable', 'roles', 'projects', 'projectList', 'codes', 'attendance', 'attCfg'];
+const DELTA_KEYS = { tasks: 'updatedAt', reviews: 'createdAt', reports: 'updatedAt', codes: 'createdAt' };
+const READ_ONLY = ['login', 'init', 'page', 'attMonth', 'leaveData', 'holidayList'], NO_STATE = ['login', 'page', 'attMonth', 'leaveData', 'holidayList'];
+let DB = { me: null, vers: {} }, PENDING = {}, filling = false;
+const PAGE_SIZE = 35;
+const bustT = () => Number(store.get('bust') || 0);
+function bust() { store.set('bust', String(Date.now())); } // any write makes older page caches stale
+function pgGet(key, ttl, keepOnBust) {
+  try {
+    const c = JSON.parse(store.get('pg:' + key) || 'null');
+    if (c && c.u === (me && me.email) && (keepOnBust || c.t > bustT()) && (!ttl || Date.now() - c.t < ttl)) return c;
+  } catch (e) {}
+  return null;
+}
+function pgSet(key, d) {
+  const j = JSON.stringify({ u: me && me.email, t: Date.now(), d: d });
+  if (j.length > 1500000) return; // too big for localStorage: keep it in memory only
+  if (!store.set('pg:' + key, j)) { try { Object.keys(localStorage).filter(k => k.indexOf('bb:pg:') === 0).forEach(k => localStorage.removeItem(k)); } catch (e) {} store.set('pg:' + key, j); }
+}
+/* cached call: answers at once from the browser while the copy is fresh, otherwise asks the server and keeps the answer */
+async function ccall(key, a, p, ttl, msg) {
+  const c = pgGet(key, ttl); if (c) return c.d;
+  const stop = msg ? loading(msg) : () => {};
+  try { const d = await call(a, p); pgSet(key, d); return d; } finally { stop(); }
+}
+function cvNow() { const o = {}; LISTS.forEach(k => { if (DB.vers && DB.vers[k]) o[k] = DB.vers[k]; }); return o; }
+function csNow() { // newest row stamp we hold for the big lists: the server then sends only newer rows
+  const o = {};
+  Object.keys(DELTA_KEYS).forEach(k => { if (DB.vers && DB.vers[k] && DB[k] && DB[k].length) { const f = DELTA_KEYS[k]; let m = ''; DB[k].forEach(x => { const v = String(x[f] || ''); if (v > m) m = v; }); if (m) o[k] = { since: m }; } });
+  return o;
+}
+function merge(r) { // put the server's answer (only what changed) on top of what we have
+  if (!r) return;
+  DB.me = r.me || DB.me; DB.vers = DB.vers || {};
+  LISTS.forEach(k => {
+    if (r[k] !== undefined) { DB[k] = r[k]; if (r.vers && r.vers[k] !== undefined) DB.vers[k] = r.vers[k]; if (r.partial && r.partial[k]) PENDING[k] = r.partial[k]; else delete PENDING[k]; }
+    else if (r.delta && r.delta[k]) {
+      const d = r.delta[k], map = {}; (DB[k] || []).forEach(x => map[x.id] = x); d.rows.forEach(x => map[x.id] = x);
+      const f = DELTA_KEYS[k], out = Object.keys(map).map(i => map[i]).sort((a, b) => (String(a[f] || '') < String(b[f] || '') ? 1 : -1));
+      if (out.length === d.total) { DB[k] = out; DB.vers[k] = r.vers[k]; delete PENDING[k]; }
+      else { DB.vers[k] = ''; PENDING[k] = { total: d.total, lv: r.vers[k], restart: true }; } // a row was deleted: load that list again
+    } else if (r.vers && r.vers[k] !== undefined) DB.vers[k] = r.vers[k];
+  });
+}
+function persist() {
+  if (Object.keys(PENDING).length || !DB.me) return; // never keep a half-loaded list
+  if (!store.set('cache', JSON.stringify({ u: DB.me.email, t: Date.now(), d: DB }))) store.del('cache');
+}
+/* big lists arrive in two steps: newest rows first (the screen opens at once), the rest in the background */
+async function fillPending() {
+  if (filling || !Object.keys(PENDING).length) return;
+  filling = true; bar(true);
+  try {
+    for (const k of Object.keys(PENDING)) {
+      const w = PENDING[k]; let all = w.restart ? [] : (DB[k] || []).slice(), lv = w.lv, tries = 0;
+      while (all.length < w.total) {
+        const r = await call('page', { key: k, from: all.length, size: 350 });
+        if (r.lv !== lv) { if (++tries > 3) break; lv = r.lv; w.total = r.total; all = []; continue; } // the list changed meanwhile: start again
+        if (!r.items.length) break;
+        all = all.concat(r.items); w.total = r.total;
+      }
+      if (all.length >= w.total) { DB[k] = all; DB.vers[k] = lv; delete PENDING[k]; apply(DB); persist(); if (window.redraw) await window.redraw(); }
+    }
+  } catch (e) { /* the next load tries again */ } finally { filling = false; bar(false); }
+}
+
+/* ---- pagination: 35 rows per page. pgSlice cuts the list, pgHTML draws the buttons. A new filter (sig) goes back to page 1. ---- */
+const PGS = {}, PGHOOK = {};
+function pgSlice(key, list, sig) {
+  const st = PGS[key] || (PGS[key] = { p: 1, sig: '' }); sig = sig || '';
+  if (st.sig !== sig) { st.sig = sig; st.p = 1; }
+  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE)); if (st.p > pages) st.p = pages;
+  const start = (st.p - 1) * PAGE_SIZE;
+  return { key: key, items: list.slice(start, start + PAGE_SIZE), start: start, total: list.length, page: st.p, pages: pages, size: PAGE_SIZE };
+}
+function pgHTML(g) {
+  if (!g || g.pages <= 1) return '';
+  const n = g.pages, c = g.page, set = {}; [1, n, c - 1, c, c + 1].forEach(x => { if (x >= 1 && x <= n) set[x] = 1; });
+  const nums = Object.keys(set).map(Number).sort((a, b) => a - b); let b = '', last = 0;
+  nums.forEach(x => { if (x - last > 1) b += '<span class="dots">...</span>'; b += '<button class="' + (x === c ? 'on' : '') + '" data-pgk="' + g.key + '" data-pgn="' + x + '">' + x + '</button>'; last = x; });
+  const from = g.start + 1, to = Math.min(g.total, g.start + g.size);
+  return '<div class="pgn"><div class="pgi">Showing ' + from + '-' + to + ' of ' + g.total + '</div><button data-pgk="' + g.key + '" data-pgn="' + (c - 1) + '"' + (c <= 1 ? ' disabled' : '') + '>Prev</button>' + b + '<button data-pgk="' + g.key + '" data-pgn="' + (c + 1) + '"' + (c >= n ? ' disabled' : '') + '>Next</button></div>';
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-pgk]'); if (!b || b.disabled) return;
+  const k = b.dataset.pgk, n = +b.dataset.pgn;
+  if (PGHOOK[k]) PGHOOK[k](n); else (PGS[k] || (PGS[k] = { p: 1, sig: '' })).p = n;
+  if (window.redraw) window.redraw().then(() => { const m = $('#main'); if (m && m.scrollIntoView) m.scrollIntoView({ block: 'start' }); });
+});
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -73,16 +179,18 @@ function parseBody(b) {
 async function call(a, p) {
   let r;
   try {
+    if (READ_ONLY.indexOf(a) < 0) bust();
+    if (NO_STATE.indexOf(a) < 0) p = Object.assign({ cv: cvNow(), cs: csNow() }, p || {}); // tell the server what we already have: it sends only what changed
     const x = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ token: tok, action: a, payload: p || {} }) }); // no custom headers: avoids CORS preflight
     r = await x.json();
-  } catch (e) { throw new Error('Cannot reach the server. Check API_URL in assets/core.js and the Apps Script deployment.'); }
+  } catch (e) { throw new Error('Cannot reach the server. Check API_URL in assets/js/core.js and the Apps Script deployment.'); }
   if (r && r.error) {
     if (r.error === 'SESSION' && a !== 'login') { signOut(); throw new Error('Session expired'); }
     throw new Error(r.error);
   }
   return r;
 }
-function signOut() { try { sessionStorage.removeItem('tk'); sessionStorage.removeItem('cache'); } catch (e) {} tok = ''; location.href = 'index.html'; }
+function signOut() { wipe(); tok = ''; DB = { me: null, vers: {} }; location.href = HOME; }
 function apply(r) {
   me = r.me; users = r.users; tasks = r.tasks; reviews = r.reviews; reports = r.reports; reviewable = r.reviewable; roles = r.roles || []; projects = r.projects || []; projectList = r.projectList || []; codes = r.codes || []; att = r.attendance || []; attCfg = r.attCfg || attCfg;
   const n = me.role === 'Super Admin' ? pvRole() : '';
@@ -95,19 +203,27 @@ function apply(r) {
     reviewable = P('reviews_give') ? users.filter(u => u.email !== me.email && u.active && u.role !== 'Super Admin' && ((rk(u.role) < pr.rank && P('reviews_juniors')) || (rk(u.role) === pr.rank && P('reviews_peers')))).map(u => u.email) : [];
   }
 }
-function startPreview(name) { const r = roles.find(x => x.name === name); if (!r) return; try { sessionStorage.setItem('pv', name); } catch (e) {} location.href = landing({ role: name, perms: r.perms }); }
+function startPreview(name) { const r = roles.find(x => x.name === name); if (!r) return; try { sessionStorage.setItem('pv', name); } catch (e) {} location.href = PG + landing({ role: name, perms: r.perms }); }
 function endPreview() { try { sessionStorage.removeItem('pv'); } catch (e) {} location.href = 'roles.html'; }
 const pvBanner = () => pvRole() ? '<div class="pvb"><span>Previewing the app as <b>' + esc(pvRole()) + '</b>. This is the menu and screens that role gets.</span><button class="s" onclick="endPreview()">Exit preview</button></div>' : '';
 function bar(on) { const b = $('#bar'); if (b) b.className = on ? 'on' : ''; }
 /* the Binary Box loader: a small cube with 0 and 1 on its faces */
 const bcube = z => '<span class="bcw" style="--s:' + (z || 40) + 'px"><span class="bcube"><i>0</i><i>1</i><i>1</i><i>0</i><i>1</i><i>0</i></span></span>';
-let lpN = 0, lpT = null;
-function loading(msg) { // top line + floating Binary Box pill (only appears if the wait is longer than a blink)
-  lpN++; clearTimeout(lpT); bar(true);
-  lpT = setTimeout(() => { const p = $('#lp'); if (p && lpN > 0) { p.innerHTML = bcube(22) + '<span>' + esc(msg || 'Working') + '</span>'; p.classList.add('on'); } }, 150);
-  return () => { lpN = Math.max(0, lpN - 1); if (!lpN) { clearTimeout(lpT); const p = $('#lp'); if (p) p.classList.remove('on'); bar(false); } };
+let lpN = 0, lpT = null, lpS = 0;
+/* click shield: from the first instant of a load/save nothing behind it can be clicked or sent with Enter (auto-releases after 60s so a hung request can never lock the page) */
+function lockUi() {
+  lpS++; const p = $('#lp'); if (p && p.classList.contains('lp')) p.classList.add('busy');
+  let done = false; const t = setTimeout(rel, 60000);
+  function rel() { if (done) return; done = true; clearTimeout(t); lpS = Math.max(0, lpS - 1); if (!lpS) { const q = $('#lp'); if (q && q.classList.contains('lp')) q.classList.remove('busy'); } }
+  return rel;
 }
-async function adopt(st) { apply(st); try { sessionStorage.setItem('cache', JSON.stringify({ t: tok, d: st })); } catch (e) {} if (window.redraw) await window.redraw(); }
+document.addEventListener('keydown', e => { if (!lpS || e.key === 'Escape' || e.key === 'Tab') return; const t = e.target, btn = t && t.closest && t.closest('button,a,[role=button]'); if (e.key === 'Enter' || (e.key === ' ' && btn)) { e.preventDefault(); e.stopPropagation(); } }, true);
+function loading(msg) { // top line + centered Binary Box overlay (the overlay shows only if the wait is longer than a blink; the click shield starts at once)
+  lpN++; clearTimeout(lpT); bar(true); const unlock = lockUi();
+  lpT = setTimeout(() => { const p = $('#lp'); if (p && lpN > 0) { p.innerHTML = '<div class="lpc">' + bcube(60) + '<span>' + esc(msg || 'Working') + '</span><em></em></div>'; p.classList.add('on'); } }, 150);
+  return () => { unlock(); lpN = Math.max(0, lpN - 1); if (!lpN) { clearTimeout(lpT); const p = $('#lp'); if (p) p.classList.remove('on'); bar(false); } };
+}
+async function adopt(st) { merge(st); apply(DB); persist(); if (window.redraw) await window.redraw(); fillPending(); }
 function landing(u) { u = u || me; const P = k => u.role === 'Super Admin' || u.perms.indexOf(k) > -1; return P('tab_dashboard') ? 'dashboard.html' : P('tab_tasks') ? 'tasks.html' : P('tab_reviews') ? 'reviews.html' : P('tab_team') ? 'team.html' : P('tab_projects') ? 'projects.html' : P('tab_qr') ? 'qr.html' : P('tab_barcodes') ? 'barcodes.html' : P('tab_attendance') ? 'attendance.html' : 'profile.html'; }
 function toggleNav() { document.body.classList.toggle('nav-open'); }
 
@@ -126,13 +242,13 @@ function ask(msg, okText, danger) {
     $('#dn').onclick = () => done(false); $('#dy').onclick = () => done(true); o.onclick = e => { if (e.target === o) done(false); }; $('#dy').focus();
   });
 }
-function busy(b, t) { const o = b.innerHTML; b.classList.add('load'); b.disabled = true; b.innerHTML = bcube(16) + '<span>' + esc(t) + '</span>'; return () => { b.classList.remove('load'); b.disabled = false; b.innerHTML = o; }; }
+function busy(b, t) { const o = b.innerHTML, unlock = lockUi(); b.classList.add('load'); b.disabled = true; b.innerHTML = bcube(16) + '<span>' + esc(t) + '</span>'; return () => { unlock(); b.classList.remove('load'); b.disabled = false; b.innerHTML = o; }; }
 /* Runs an action. With opt() the screen updates instantly and the server catches up in the background (the server sends back fresh data, so no second request). */
 async function act(fn, msg, opt) {
   if (opt) { opt(); if (window.redraw) await window.redraw(); if (msg) toast(msg); }
   const stop = loading('Syncing');
   try { const r = await fn(); if (r && r.state) await adopt(r.state); else await refresh(); if (!opt && msg) toast(msg); }
-  catch (e) { toast(e.message, 'err'); await refresh(); }
+  catch (e) { toast(e.message, 'err'); await refresh(true); }
   finally { stop(); }
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('#m')) closeM(); const d = $('#dlg'); if (d && d.classList.contains('on')) $('#dn').click(); } });
@@ -189,18 +305,23 @@ function build(page) {
 
 /* Shows cached data instantly (if any), then refreshes from the server in the background */
 async function boot(page, render) {
-  if (!tok) { location.href = 'index.html'; return; }
+  if (!tok) { location.href = HOME; return; }
   const draw = async () => {
     const need = window.NEED;
     if (need && !(need === 'sa' ? isSA() : can(need))) {
-      if (need === 'tab_dashboard' && landing() !== 'dashboard.html') { location.replace(landing()); return; }
+      if (need === 'tab_dashboard' && landing() !== 'dashboard.html') { location.replace(PG + landing()); return; }
       $('#main').innerHTML = '<div class="box empty">You do not have access to this page. Ask the Super Admin if you need it.</div>'; return; }
     try { await render(); } catch (e) { $('#main').innerHTML = '<div class="box empty">' + esc(e.message) + '</div>'; }
   };
   window.redraw = draw;
-  window.refresh = async () => {
-    const stop = built ? loading('Syncing') : (bar(true), () => bar(false));
-    try { const r = await call('init'); apply(r); try { sessionStorage.setItem('cache', JSON.stringify({ t: tok, d: r })); } catch (e) {} }
+  window.refresh = async force => {
+    const stop = built ? loading('Syncing') : (bar(true), () => bar(false)), before = JSON.stringify(DB.me);
+    let changed = true;
+    try {
+      const r = await call('init', force ? { cv: {}, cs: {} } : {});
+      changed = !!force || !built || JSON.stringify(r.me) !== before || LISTS.some(k => r[k] !== undefined || (r.delta && r.delta[k]));
+      merge(r); apply(DB); persist();
+    }
     catch (e) {
       stop();
       if (!built) document.body.innerHTML = '<div class="login"><h2>Could not load</h2><p class="err">' + esc(e.message) + '</p><div class="end"><button class="p" onclick="location.reload()">Try again</button></div></div>';
@@ -208,11 +329,12 @@ async function boot(page, render) {
       return;
     }
     if (!built) build(page); else syncNav(page);
-    stop(); await draw();
+    stop(); if (changed) await draw();
+    fillPending();
     try { const f = sessionStorage.getItem('flash'); if (f) { sessionStorage.removeItem('flash'); toast(f); } } catch (e) {}
   };
-  let c = null; try { c = JSON.parse(sessionStorage.getItem('cache') || 'null'); } catch (e) {}
-  if (c && c.t === tok && c.d && c.d.me) { apply(c.d); build(page); await draw(); }
+  let c = null; try { c = JSON.parse(store.get('cache') || 'null'); } catch (e) {}
+  if (c && c.d && c.d.me && c.u === c.d.me.email && Date.now() - c.t < 6 * 3600 * 1000) { DB = c.d; DB.vers = DB.vers || {}; apply(DB); build(page); await draw(); } // instant: the copy from the last visit (any tab)
   else document.body.innerHTML = '<div id="bar" class="on"></div><div class="splash">' + bcube(64) + '<div class="mu">Loading your workspace</div><div class="track"><i></i></div></div>';
   await refresh();
 }

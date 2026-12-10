@@ -2,11 +2,11 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>QR Codes - Binary Box Engineers</title>
-<link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="favicon.ico" sizes="any"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="manifest" href="assets/site.webmanifest"><meta name="theme-color" content="#0a0f1e">
-<link rel="stylesheet" href="assets/style.css"></head>
+<link rel="icon" href="../assets/images/favicon.svg" type="image/svg+xml"><link rel="icon" href="../assets/images/favicon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="../assets/images/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="../assets/images/apple-touch-icon.png"><link rel="manifest" href="../assets/site.webmanifest"><meta name="theme-color" content="#0a0f1e">
+<link rel="stylesheet" href="../assets/css/style.css"></head>
 <body>
-<script src="assets/vendor/codes.js"></script>
-<script src="assets/core.js"></script>
+<script src="../assets/js/vendor/codes.js"></script>
+<script src="../assets/js/core.js"></script>
 <script>
 window.NEED = 'tab_qr';
 const QF = { q: '', t: '', n: 12 };
@@ -45,7 +45,7 @@ function summ(c) { const q = QT[c.type], m = mt(c), f = m.f || {}; try { return 
 boot('qr', async () => {
   if (typeof CG === 'undefined') { $('#main').innerHTML = '<div class="box empty">The code generator could not load. Check that assets/vendor/codes.js was uploaded.</div>'; return; }
   const all = codes.filter(c => c.kind === 'qr'), types = Object.keys(QT).filter(k => all.some(c => c.type === k)), both = can('qr_view_all');
-  const l = all.filter(c => (!QF.t || c.type === QF.t) && (!QF.q || (c.title + ' ' + c.payload + ' ' + summ(c)).toLowerCase().includes(QF.q.toLowerCase()))), shown = l.slice(0, QF.n);
+  const l = all.filter(c => (!QF.t || c.type === QF.t) && (!QF.q || (c.title + ' ' + c.payload + ' ' + summ(c)).toLowerCase().includes(QF.q.toLowerCase()))), pg = pgSlice('qr', l, QF.t + '|' + QF.q), shown = pg.items;
   let h = '<div class="bar"><div><h2>QR Codes</h2></div>' + (can('qr_create') ? '<button class="p" onclick="qrForm()">Create QR code</button>' : '') + '</div>';
   if (all.length) h += '<div class="chips" style="margin-bottom:12px">' + [''].concat(types).map(k => '<button class="chip' + (QF.t === k ? ' on' : '') + '" data-t="' + k + '">' + (k ? QT[k].n : 'All') + '<b>' + (k ? all.filter(c => c.type === k).length : all.length) + '</b></button>').join('') + '</div>' +
     '<div class="fl2" style="margin-top:0"><div class="qi">' + sv('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', 15) + '<input id="fq" placeholder="Search QR codes" value="' + esc(QF.q) + '"></div></div>';
@@ -55,11 +55,10 @@ boot('qr', async () => {
       '<div class="ft"><span>' + esc(stamp(c.createdAt)) + '</span>' + (both && c.createdBy !== me.email ? '<span>' + esc(nm(c.createdBy)) + '</span>' : '') + '</div>' +
       '<div class="pa"><button class="s" onclick="viewQR(' + i + ')">View</button>' + (can('qr_download') ? '<button class="s" onclick="getQR(' + i + ',\'png\')">PNG</button><button class="s" onclick="getQR(' + i + ',\'svg\')">SVG</button>' : '') + (canDel(c) ? '<button class="s d" onclick="delQR(' + i + ')">Delete</button>' : '') + '</div></div>';
   }).join('') + '</div>' : '<div class="box empty">' + (all.length ? 'No QR codes match.' : (can('qr_create') ? 'No QR codes yet. Create the first one.' : 'No QR codes to show.')) + '</div>';
-  if (l.length > shown.length) h += '<div class="more"><span>Showing ' + shown.length + ' of ' + l.length + '</span><button id="lm">Load more</button></div>';
+  h += pgHTML(pg);
   $('#main').innerHTML = h;
   document.querySelectorAll('.chip').forEach(c => c.onclick = () => { QF.t = c.dataset.t; QF.n = 12; window.redraw(); });
   if ($('#fq')) $('#fq').oninput = e => { QF.q = e.target.value; QF.n = 12; const p = e.target.selectionStart; window.redraw().then(() => { const i = $('#fq'); i.focus(); i.setSelectionRange(p, p); }); };
-  if ($('#lm')) $('#lm').onclick = () => { QF.n += 12; window.redraw(); };
 });
 
 function curPayload() { const q = QT[S.type]; return q.build(q.rows ? { rows: S.rows } : S.v); }

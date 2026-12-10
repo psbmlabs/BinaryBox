@@ -44,12 +44,28 @@ function dayInfo(date, email, recs) {
 const SC = { Present: 'ok', Weekend: 'mu', Leave: 'er', Holiday: 'wn', Absent: 'er', Pending: 'ac', None: 'no' };
 const isOpen = x => !!(x.r && x.r.status === 'Open' && !x.r.inTime && x.date < dh().date);
 const lab = x => x.s === 'Pending' ? 'Today' : x.s === 'None' ? '' : x.s + (isOpen(x) ? ' (unlocked)' : '');
+/* One month of attendance. Without "see everyone" the init data already has my days. With it, the month is fetched once, kept in the browser
+   and later only the days that changed are fetched (or nothing when nothing changed). A closed month is re-checked every 10 minutes, this month every 20 seconds, and at once after you change something. */
 async function monthRecs(m) {
-  if (m + '-01' >= attFrom()) return att.filter(x => x.date.slice(0, 7) === m);
-  if (!MC[m]) { const stop = loading('Loading month'); try { MC[m] = (await call('attMonth', { month: m })).records; } finally { stop(); } }
-  return MC[m];
+  if (!can('att_view_all') && m + '-01' >= attFrom()) return att.filter(x => x.date.slice(0, 7) === m);
+  let c = MC[m] || ((pgGet('att:' + m, 0, true) || {}).d || null);
+  const closed = m < dh().date.slice(0, 7);
+  if (c && MCT[m] && MCT[m] > bustT() && Date.now() - MCT[m] < (closed ? 600000 : 20000)) return c.records;
+  const stop = c ? () => {} : loading('Loading month');
+  try {
+    const r = await call('attMonth', c ? { month: m, ver: c.ver, since: c.stamp } : { month: m });
+    if (r.same) c.ver = r.ver;
+    else if (r.delta) {
+      const map = {}; c.records.forEach(x => map[x.date + '|' + x.email] = x); r.records.forEach(x => map[x.date + '|' + x.email] = x);
+      const recs = Object.keys(map).map(k => map[k]);
+      if (recs.length === r.total) c = { ver: r.ver, stamp: r.stamp || c.stamp, records: recs };
+      else { const f = await call('attMonth', { month: m }); c = { ver: f.ver, stamp: f.stamp, records: f.records }; } // a day was removed: load the month again
+    } else c = { ver: r.ver, stamp: r.stamp, records: r.records };
+    MC[m] = c; MCT[m] = Date.now(); pgSet('att:' + m, c);
+  } finally { stop(); }
+  return c.records;
 }
-let MC = {}, CUR = [];
+let MC = {}, MCT = {}, CUR = [];
 
 /* ---------- Attendance List ---------- */
 const AF = { m: '', who: '', s: 'all', n: 150, open: false, focus: '', scroll: false };
@@ -92,6 +108,8 @@ async function pgList() {
   const isL = x => x.s === 'Present' && x.late > 0, N = f => list.filter(f).length, pr = list.filter(x => x.s === 'Present'), avgIn = pr.length ? pr.reduce((a, x) => a + tm(x.r.inTime), 0) / pr.length : null;
   const chips = [['all', 'All', list.length], ['Present', 'Present', pr.length], ['Late', 'Late', N(isL)], ['Leave', 'Leave', N(x => x.s === 'Leave')], ['Holiday', 'Holiday', N(x => x.s === 'Holiday')], ['Absent', 'Absent', N(x => x.s === 'Absent')]];
   const shown = list.filter(x => AF.s === 'all' || (AF.s === 'Late' ? isL(x) : x.s === AF.s)); CUR = shown;
+  if (AF.focus) { const k = shown.findIndex(x => x.date === AF.focus); if (k > -1) (PGS.att || (PGS.att = { p: 1, sig: '' })).p = Math.floor(k / PAGE_SIZE) + 1; }
+  const pg = pgSlice('att', shown, AF.m + '|' + AF.who + '|' + AF.s + '|' + (AF.focus ? 'f' + AF.focus : ''));
   const canE = can('att_edit') || can('att_edit_own'), stat = (v, l) => '<div class="stat"><b>' + v + '</b><span>' + l + '</span></div>';
   const lim = new Date(+t.date.slice(0, 4), +t.date.slice(5, 7), 1), limKey = lim.getFullYear() + '-' + p2(lim.getMonth() + 1), nx = new Date(y, mo, 1), nm2 = nx.getFullYear() + '-' + p2(nx.getMonth() + 1), pv = new Date(y, mo - 2, 1), pm2 = pv.getFullYear() + '-' + p2(pv.getMonth() + 1);
   let h = hero() + '<div class="bar"><div style="display:block"><h2>Attendance</h2><div class="mu">' + (many ? 'Everyone' : esc(nm(AF.who))) + ' &middot; ' + MON[mo - 1] + ' ' + y + '</div></div><div>' + (can('att_settings') ? '<button onclick="cfgForm()">Office hours</button>' : '') + (can('att_mark') ? '<button onclick="markForm()">Mark leave / holiday</button>' : '') + (can('att_export') ? '<button onclick="exportCsv()">Download CSV</button>' : '') + '</div></div>' +
@@ -102,8 +120,8 @@ async function pgList() {
     '<div class="lgd"><span class="ok">Present</span><span class="wn2">Late</span><span class="er">Leave / Absent</span><span class="wn">Holiday</span><span class="mu">Weekend</span></div></div>';
   if (AF.open) {
     h += '<div id="sheet" class="sheet"><div class="bar" style="margin-bottom:10px"><div style="display:block"><h3 style="margin:0">Attendance sheet</h3><div class="mu">' + MON[mo - 1] + ' ' + y + (many ? ' &middot; everyone' : ' &middot; ' + esc(nm(AF.who))) + '</div></div><div class="chips">' + chips.map(c => '<button class="chip' + (AF.s === c[0] ? ' on' : '') + '" data-s="' + c[0] + '">' + c[1] + '<b>' + c[2] + '</b></button>').join('') + '</div></div>' +
-      (shown.length ? '<div class="aw"><div class="am">' + MON[mo - 1] + '</div><div class="at"><table class="att"><thead><tr><th>Date</th><th>Attend</th><th>Name</th><th>Status</th><th>Remarks</th><th>IN time</th><th>Out time</th><th>Lunch break</th><th>Late</th><th>Extra time</th>' + (canE ? '<th></th>' : '') + '</tr></thead><tbody>' + shown.slice(0, AF.n).map((x, i) => rowH(x, i, canE)).join('') + '</tbody></table></div></div>' +
-        (shown.length > AF.n ? '<div style="text-align:center;margin-top:12px"><button id="more">Show more (' + (shown.length - AF.n) + ')</button></div>' : '') : '<div class="box empty">Nothing to show.</div>') + '</div>';
+      (shown.length ? '<div class="aw"><div class="am">' + MON[mo - 1] + '</div><div class="at"><table class="att"><thead><tr><th>Date</th><th>Attend</th><th>Name</th><th>Status</th><th>Remarks</th><th>IN time</th><th>Out time</th><th>Lunch break</th><th>Late</th><th>Extra time</th>' + (canE ? '<th></th>' : '') + '</tr></thead><tbody>' + pg.items.map((x, i) => rowH(x, pg.start + i, canE)).join('') + '</tbody></table></div></div>' +
+        pgHTML(pg) : '<div class="box empty">Nothing to show.</div>') + '</div>';
   }
   $('#main').innerHTML = h;
   heroBind();
@@ -114,7 +132,6 @@ async function pgList() {
   $('#vw').onclick = () => { AF.open = !AF.open; AF.focus = ''; AF.scroll = AF.open; window.redraw(); };
   document.querySelectorAll('.cd').forEach(c => { const go = () => { AF.open = true; AF.focus = c.dataset.d; AF.n = 1000; AF.s = 'all'; AF.scroll = true; window.redraw(); }; c.onclick = go; c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }; });
   document.querySelectorAll('.chip[data-s]').forEach(c => c.onclick = () => { AF.s = c.dataset.s; AF.n = 150; window.redraw(); });
-  if ($('#more')) $('#more').onclick = () => { AF.n += 150; window.redraw(); };
   if (AF.scroll) { AF.scroll = false; const row = AF.focus && document.querySelector('tr[data-d="' + AF.focus + '"]'), el = row || $('#sheet'); if (el && el.scrollIntoView) { el.scrollIntoView({ behavior: 'smooth', block: row ? 'center' : 'start' }); if (row) row.classList.add('fl'); } }
 }
 /* the month as a calendar: tap a day to open that day in the sheet below */
@@ -276,7 +293,7 @@ const HL = { y: '' };
 async function pgHolidayList() {
   const t = dh().date; if (!HL.y) HL.y = t.slice(0, 4);
   const stop = loading('Loading holidays'); let list;
-  try { list = (await call('holidayList', { year: HL.y })).holidays; } finally { stop(); }
+  try { list = (await ccall('hol:' + HL.y, 'holidayList', { year: HL.y }, 300000)).holidays; } finally { stop(); }
   const g = []; // join consecutive days with the same description into one row
   list.forEach(x => { const l = g[g.length - 1]; if (l && l.remarks === x.remarks && (dObj(x.date) - dObj(l.to)) / 86400000 === 1) { l.to = x.date; l.n++; } else g.push({ from: x.date, to: x.date, remarks: x.remarks, n: 1 }); });
   const can2 = can('att_holiday_add'), y = +HL.y;

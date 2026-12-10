@@ -2,10 +2,10 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Reviews - Binary Box Engineers</title>
-<link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="favicon.ico" sizes="any"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="manifest" href="assets/site.webmanifest"><meta name="theme-color" content="#0a0f1e">
-<link rel="stylesheet" href="assets/style.css"></head>
+<link rel="icon" href="../assets/images/favicon.svg" type="image/svg+xml"><link rel="icon" href="../assets/images/favicon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="../assets/images/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="../assets/images/apple-touch-icon.png"><link rel="manifest" href="../assets/site.webmanifest"><meta name="theme-color" content="#0a0f1e">
+<link rel="stylesheet" href="../assets/css/style.css"></head>
 <body>
-<script src="assets/core.js"></script>
+<script src="../assets/js/core.js"></script>
 <script>
 window.NEED = 'tab_reviews';
 const canDel = r => can('reviews_delete_any') || (can('reviews_delete_own') && r.reviewer === me.email);
@@ -13,7 +13,8 @@ boot('reviews', async () => {
   const all = can('reviews_view_all'), n = reviews.length, a = n ? reviews.reduce((s, x) => s + Number(x.rating), 0) / n : 0, five = reviews.filter(x => Number(x.rating) >= 4).length;
   let h = '<div class="bar"><h2>' + (all ? 'Ratings and reviews' : 'Reviews about me') + '</h2>' + (reviewable.length ? '<button class="p" onclick="revForm()">Write a review</button>' : '') + '</div>';
   if (n) h += '<div class="stats" style="margin-bottom:18px"><div class="stat"><b>' + n + '</b><span>Reviews</span></div><div class="stat"><b>' + a.toFixed(1) + '</b><span>Average rating</span></div><div class="stat"><b>' + Math.round(five * 100 / n) + '%</b><span>Rated 4 stars or more</span></div></div>';
-  h += n ? '<div class="rvl">' + reviews.slice().sort((x, y) => (x.createdAt < y.createdAt ? 1 : -1)).map(r => revCard(r, canDel(r))).join('') + '</div>' : '<div class="box empty">No reviews yet.</div>';
+  const rp = pgSlice('reviews', reviews.slice().sort((x, y) => (x.createdAt < y.createdAt ? 1 : -1)), '');
+  h += n ? '<div class="rvl">' + rp.items.map(r => revCard(r, canDel(r))).join('') + '</div>' + pgHTML(rp) : '<div class="box empty">No reviews yet.</div>';
   $('#main').innerHTML = h;
 });
 async function delRev(id) { if (await ask('Delete this review?', 'Delete', true)) act(() => call('delReview', { id: id }), 'Review deleted', () => { reviews = reviews.filter(x => x.id !== id); }); }

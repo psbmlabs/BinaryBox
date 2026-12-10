@@ -2,10 +2,10 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tasks - Binary Box Engineers</title>
-<link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="favicon.ico" sizes="any"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="manifest" href="assets/site.webmanifest"><meta name="theme-color" content="#0a0f1e">
-<link rel="stylesheet" href="assets/style.css"></head>
+<link rel="icon" href="../assets/images/favicon.svg" type="image/svg+xml"><link rel="icon" href="../assets/images/favicon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="../assets/images/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="../assets/images/apple-touch-icon.png"><link rel="manifest" href="../assets/site.webmanifest"><meta name="theme-color" content="#0a0f1e">
+<link rel="stylesheet" href="../assets/css/style.css"></head>
 <body>
-<script src="assets/core.js"></script>
+<script src="../assets/js/core.js"></script>
 <script>
 window.NEED = 'tab_tasks';
 const f = { q: '', s: '', u: new URLSearchParams(location.search).get('u') || '', p: new URLSearchParams(location.search).get('p') || '', from: '', to: '', n: 10 };
@@ -18,7 +18,7 @@ boot('tasks', async () => {
   const all = can('tasks_view_all'), canC = can('tasks_create'), any = isSA() || can('tasks_assign_others'), people = users.filter(u => u.active);
   const base = tasks.filter(x => (!f.u || x.assignee === f.u) && (!f.p || (f.p === '__none' ? !x.project : x.project === f.p)) && (!f.from || dOf(x) >= f.from) && (!f.to || dOf(x) <= f.to) && (!f.q || ((x.project || '') + ' ' + x.title + ' ' + (x.description || '')).toLowerCase().includes(f.q.toLowerCase())));
   const l = base.filter(x => !f.s || x.status === f.s).sort((a, b) => (b.startedAt ? 1 : 0) - (a.startedAt ? 1 : 0) || (a.createdAt < b.createdAt ? 1 : -1));
-  const shown = l.slice(0, f.n), hasNone = tasks.some(x => !x.project);
+  const pg = pgSlice('tasks', l, JSON.stringify([f.q, f.s, f.u, f.p, f.from, f.to])), shown = pg.items, hasNone = tasks.some(x => !x.project);
   let h = '<div class="tp-head"><div><h2>' + (all ? 'Tasks Panel' : 'My tasks') + '</h2><div class="tp-date">Date : <b>' + longDate() + '</b></div></div>' + (canC ? '<button class="p" onclick="taskForm()">New task</button>' : '') + '</div>';
   if (canC) h += '<div class="qa2"><div class="qi">' + sv(I.pen) + '<input id="qt" placeholder="Write task here..." maxlength="200" autocomplete="off"></div>' +
     (projects.length ? '<select id="qp"><option value="">Select project</option>' + projects.map(p => '<option>' + esc(p) + '</option>').join('') + '</select>' : '') +
@@ -30,9 +30,8 @@ boot('tasks', async () => {
     (projects.length || hasNone ? '<select id="fp"><option value="">All projects</option>' + projects.map(p => '<option ' + (f.p === p ? 'selected' : '') + '>' + esc(p) + '</option>').join('') + (hasNone ? '<option value="__none" ' + (f.p === '__none' ? 'selected' : '') + '>No project</option>' : '') + '</select>' : '') +
     '<input type="date" id="fd1" value="' + esc(f.from) + '" title="Created from"><input type="date" id="fd2" value="' + esc(f.to) + '" title="Created until">' +
     (f.q || f.u || f.p || f.from || f.to || f.s ? '<button class="s" id="fc">Clear filters</button>' : '') + '</div>';
-  h += shown.length ? '<div class="tl">' + shown.map((x, i) => row(x, i + 1)).join('') + '</div>' : '<div class="box empty">' + (tasks.length ? 'No tasks match these filters.' : 'No tasks yet.') + '</div>';
-  if (l.length > shown.length) h += '<div class="more"><span>Showing ' + shown.length + ' of ' + l.length + '</span><button id="lm">Load more</button></div>';
-  else if (l.length > PAGE) h += '<div class="more"><span>Showing all ' + l.length + ' tasks</span><button id="ls">Show less</button></div>';
+  h += shown.length ? '<div class="tl">' + shown.map((x, i) => row(x, pg.start + i + 1)).join('') + '</div>' : '<div class="box empty">' + (tasks.length ? 'No tasks match these filters.' : 'No tasks yet.') + '</div>';
+  h += pgHTML(pg);
   $('#main').innerHTML = h;
   const re = () => { f.n = PAGE; window.redraw(); };
   document.querySelectorAll('.chip').forEach(c => c.onclick = () => { f.s = c.dataset.s; re(); });
@@ -40,7 +39,6 @@ boot('tasks', async () => {
   if ($('#fu')) $('#fu').onchange = e => { f.u = e.target.value; re(); }; if ($('#fp')) $('#fp').onchange = e => { f.p = e.target.value; re(); };
   $('#fd1').onchange = e => { f.from = e.target.value; re(); }; $('#fd2').onchange = e => { f.to = e.target.value; re(); };
   if ($('#fc')) $('#fc').onclick = () => { Object.assign(f, { q: '', s: '', u: '', p: '', from: '', to: '' }); re(); };
-  if ($('#lm')) $('#lm').onclick = () => { f.n += PAGE; window.redraw(); }; if ($('#ls')) $('#ls').onclick = () => { f.n = PAGE; window.redraw(); };
   if ($('#qb')) { $('#qb').onclick = quickAdd; $('#qt').onkeydown = e => { if (e.key === 'Enter') quickAdd(); }; }
   startTick();
 });

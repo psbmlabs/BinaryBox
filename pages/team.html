@@ -2,26 +2,27 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Employees - Binary Box Engineers</title>
-<link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="favicon.ico" sizes="any"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="manifest" href="assets/site.webmanifest"><meta name="theme-color" content="#0a0f1e">
-<link rel="stylesheet" href="assets/style.css"></head>
+<link rel="icon" href="../assets/images/favicon.svg" type="image/svg+xml"><link rel="icon" href="../assets/images/favicon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="../assets/images/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="../assets/images/apple-touch-icon.png"><link rel="manifest" href="../assets/site.webmanifest"><meta name="theme-color" content="#0a0f1e">
+<link rel="stylesheet" href="../assets/css/style.css"></head>
 <body>
-<script src="assets/core.js"></script>
+<script src="../assets/js/core.js"></script>
 <script>
 window.NEED = 'tab_team';
 const SA = () => isSA();
 const TEAM_LIST = ['App', 'Web', 'ERP', 'Security', 'Network', 'Other'];
 boot('team', async () => {
   const pr = can('team_profiles'), rt = can('team_ratings');
+  const tp = pgSlice('team', users, '');
   let h = '<div class="bar"><h2>Employees</h2>' + (SA() ? '<button class="p" onclick="userForm()">Add member</button>' : '') + '</div>';
   if (SA()) h += '<p class="mu">You can change roles and details here. What each role can open and do is set on the Roles and access page.</p>';
   h += '<div class="box"><table><tr><th>Name</th><th>Employee ID</th><th>Designation</th><th>Role</th><th>Team</th>' + (rt ? '<th>Rating</th>' : '') + '<th></th></tr>' +
-    users.map((u, i) => {
-      const r = avg(u.email), link = pr || u.email === me.email, href = 'profile.html?e=' + encodeURIComponent(u.email);
+    tp.items.map(u => {
+      const i = users.indexOf(u), r = avg(u.email), link = pr || u.email === me.email, href = 'profile.html?e=' + encodeURIComponent(u.email);
       return '<tr><td>' + (link ? '<a class="lk" href="' + href + '">' + who(u.name) + '</a>' : who(u.name)) + (u.active ? '' : ' <span class="mu">(disabled)</span>') + '</td><td>' + esc(u.empId || '-') + '</td><td>' + esc(u.designation || '-') + '</td><td>' + esc(u.role) + '</td><td>' + esc(u.team) + '</td>' +
         (rt ? '<td>' + (r ? stars(r) + ' ' + r.toFixed(1) : '<span class="mu">-</span>') + '</td>' : '') + '<td style="white-space:nowrap;text-align:right">' + (link ? '<a class="btn s" href="' + href + '">Profile</a> ' : '') +
         (can('tab_tasks') && can('tasks_view_all') ? '<a class="btn s" href="tasks.html?u=' + encodeURIComponent(u.email) + '">Tasks</a> ' : '') + (reviewable.indexOf(u.email) > -1 ? '<button class="s" onclick="revForm(\'' + esc(u.email) + '\')">Review</button> ' : '') +
         (SA() ? '<button class="s" onclick="userForm(' + i + ')">Edit</button>' : '') + '</td></tr>';
-    }).join('') + '</table></div>';
+    }).join('') + '</table></div>' + pgHTML(tp);
   $('#main').innerHTML = h;
 });
 function userForm(i) {

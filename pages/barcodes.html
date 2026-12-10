@@ -2,11 +2,11 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Barcodes - Binary Box Engineers</title>
-<link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="favicon.ico" sizes="any"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="manifest" href="assets/site.webmanifest"><meta name="theme-color" content="#0a0f1e">
-<link rel="stylesheet" href="assets/style.css"></head>
+<link rel="icon" href="../assets/images/favicon.svg" type="image/svg+xml"><link rel="icon" href="../assets/images/favicon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="../assets/images/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="../assets/images/apple-touch-icon.png"><link rel="manifest" href="../assets/site.webmanifest"><meta name="theme-color" content="#0a0f1e">
+<link rel="stylesheet" href="../assets/css/style.css"></head>
 <body>
-<script src="assets/vendor/codes.js"></script>
-<script src="assets/core.js"></script>
+<script src="../assets/js/vendor/codes.js"></script>
+<script src="../assets/js/core.js"></script>
 <script>
 window.NEED = 'tab_barcodes';
 const BF = { q: '', n: 10 };
@@ -23,20 +23,18 @@ const DL = '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', TR = '<path d="M5 7h14M1
 boot('barcodes', async () => {
   if (typeof CG === 'undefined') { $('#main').innerHTML = '<div class="box empty">The code generator could not load. Check that assets/vendor/codes.js was uploaded.</div>'; return; }
   const all = codes.filter(c => c.kind === 'barcode'), both = can('barcode_view_all');
-  const l = all.filter(c => !BF.q || (c.payload + ' ' + c.title).toLowerCase().includes(BF.q.toLowerCase())), shown = l.slice(0, BF.n);
+  const l = all.filter(c => !BF.q || (c.payload + ' ' + c.title).toLowerCase().includes(BF.q.toLowerCase())), pg = pgSlice('bar', l, BF.q), shown = pg.items;
   let h = '<div class="tp-head"><div><h2>Barcodes</h2><div class="tp-date">Date : <b>' + longDate() + '</b></div></div>' + (can('barcode_create') ? '<button class="p" onclick="barForm()">Create barcode</button>' : '') + '</div>';
   if (all.length) h += '<div class="fl2" style="margin-top:0"><div class="qi">' + sv('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', 15) + '<input id="fq" placeholder="Search barcodes" value="' + esc(BF.q) + '"></div></div>';
   h += shown.length ? '<div class="bl">' + shown.map((c, n) => {
     const i = all.indexOf(c), f = fmtOf(c), fn = (FMT.find(x => x[0] === f) || [f, f])[1].replace(/\s*\(.*$/, '');
-    return '<div class="bcr"><div class="tn">' + (n + 1) + '</div><div class="bct">' + (bsvg(c) || '<span class="mu">Cannot draw</span>') + '</div><div><div class="bcv">' + esc(c.payload) + '</div>' + (c.title ? '<div>' + esc(c.title) + '</div>' : '') +
+    return '<div class="bcr"><div class="tn">' + (pg.start + n + 1) + '</div><div class="bct">' + (bsvg(c) || '<span class="mu">Cannot draw</span>') + '</div><div><div class="bcv">' + esc(c.payload) + '</div>' + (c.title ? '<div>' + esc(c.title) + '</div>' : '') +
       '<div class="bcm"><span class="tag task">' + esc(fn) + '</span><span>' + esc(stamp(c.createdAt)) + '</span>' + (both && c.createdBy !== me.email ? '<span>' + esc(nm(c.createdBy)) + '</span>' : '') + '</div></div>' +
       '<div class="acts2">' + (can('barcode_download') ? '<button class="ia" title="Download PNG" aria-label="Download PNG" onclick="getBar(' + i + ',\'png\')">' + sv(DL, 18) + '</button><button class="s" title="Download SVG" onclick="getBar(' + i + ',\'svg\')">SVG</button>' : '') + (canDel(c) ? '<button class="ia d" title="Delete" aria-label="Delete" onclick="delBar(' + i + ')">' + sv(TR, 18) + '</button>' : '') + '</div></div>';
   }).join('') + '</div>' : '<div class="box empty">' + (all.length ? 'No barcodes match.' : (can('barcode_create') ? 'No barcodes yet. Create the first one.' : 'No barcodes to show.')) + '</div>';
-  if (l.length > shown.length) h += '<div class="more"><span>Showing ' + shown.length + ' of ' + l.length + '</span><button id="lm">Load more</button></div>';
-  else if (l.length > 10) h += '<div class="more"><span>Showing all ' + l.length + '</span><button id="ls">Show less</button></div>';
+  h += pgHTML(pg);
   $('#main').innerHTML = h;
   if ($('#fq')) $('#fq').oninput = e => { BF.q = e.target.value; BF.n = 10; const p = e.target.selectionStart; window.redraw().then(() => { const i = $('#fq'); i.focus(); i.setSelectionRange(p, p); }); };
-  if ($('#lm')) $('#lm').onclick = () => { BF.n += 10; window.redraw(); }; if ($('#ls')) $('#ls').onclick = () => { BF.n = 10; window.redraw(); };
 });
 
 function barForm() {

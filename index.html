@@ -3,8 +3,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#04060d">
 <title>Sign in - Binary Box Engineers</title>
-<link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="favicon.ico" sizes="any"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="manifest" href="assets/site.webmanifest"><meta name="theme-color" content="#0a0f1e">
-<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/images/favicon.svg" type="image/svg+xml"><link rel="icon" href="assets/images/favicon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="assets/images/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="assets/images/apple-touch-icon.png"><link rel="manifest" href="assets/site.webmanifest"><meta name="theme-color" content="#0a0f1e">
+<link rel="stylesheet" href="assets/css/style.css">
 <style>
 body{background:#04060d;color:#e8ecf7;overflow-x:hidden}
 .a2{position:relative;min-height:100vh;display:grid;grid-template-columns:1.1fr 1fr;isolation:isolate;--mx:0;--my:0}
@@ -83,9 +83,9 @@ body{background:#04060d;color:#e8ecf7;overflow-x:hidden}
     <div class="fine">Need access? Ask your Super Admin to add you.</div>
   </div></div>
 </div>
-<script src="assets/core.js"></script>
+<script src="assets/js/core.js"></script>
 <script>
-if (tok) location.href = 'dashboard.html';
+if (tok) location.href = 'pages/dashboard.html';
 $('#bn1').innerHTML = $('#bn2').innerHTML = logo(40) + '<div><b>Binary Box</b><small>ENGINEERS</small></div>';
 /* binary cube faces */
 const bits = () => Array.from({ length: 9 }, () => Array.from({ length: 11 }, () => Math.random() < .5 ? 0 : 1).join(' ')).join('\n');
@@ -121,11 +121,11 @@ async function go() {
   step(1, 'run');
   try {
     const r = await call('login', { email: e, password: p });
-    tok = r.token; try { sessionStorage.setItem('tk', tok); } catch (x) {}
+    tok = r.token; store.set('tk', tok); store.set('tt', String(Date.now()));
     step(1, 'done'); step(2, 'run'); b.textContent = 'Opening workspace...';
-    try { const d = await call('init'); sessionStorage.setItem('cache', JSON.stringify({ t: tok, d: d })); } catch (x) {}
+    try { merge(await call('init')); apply(DB); persist(); } catch (x) {}
     step(2, 'done'); step(3, 'done'); $('.card h2').textContent = 'Welcome, ' + r.user.name.split(' ').find(w => w.slice(-1) !== '.') + '.';
-    setTimeout(() => { location.href = landing(r.user); }, 450);
+    setTimeout(() => { location.href = 'pages/' + landing(r.user); }, 450);
   } catch (x) {
     back(); step(1, 'err'); $('#le').disabled = $('#lp').disabled = false; msg.textContent = x.message;
     setTimeout(() => { $('#log').classList.remove('on'); $('#form').style.display = ''; $('#caps').style.display = ''; $('#lp').focus(); }, 1100);
