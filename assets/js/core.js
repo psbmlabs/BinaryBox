@@ -56,7 +56,7 @@ const LISTS = ['users', 'tasks', 'reviews', 'reports', 'reviewable', 'roles', 'p
 const DELTA_KEYS = { tasks: 'updatedAt', reviews: 'createdAt', reports: 'updatedAt', codes: 'createdAt' };
 const READ_ONLY = ['login', 'init', 'page', 'attMonth', 'leaveData', 'holidayList'], NO_STATE = ['login', 'page', 'attMonth', 'leaveData', 'holidayList'];
 let DB = { me: null, vers: {} }, PENDING = {}, filling = false;
-const PAGE_SIZE = 35;
+const PAGE_SIZE = 30;
 const bustT = () => Number(store.get('bust') || 0);
 function bust() { store.set('bust', String(Date.now())); } // any write makes older page caches stale
 function pgGet(key, ttl, keepOnBust) {
@@ -118,7 +118,7 @@ async function fillPending() {
   } catch (e) { /* the next load tries again */ } finally { filling = false; bar(false); }
 }
 
-/* ---- pagination: 35 rows per page. pgSlice cuts the list, pgHTML draws the buttons. A new filter (sig) goes back to page 1. ---- */
+/* ---- pagination: 30 rows per page. pgSlice cuts the list, pgHTML draws the buttons. A new filter (sig) goes back to page 1. ---- */
 const PGS = {}, PGHOOK = {};
 function pgSlice(key, list, sig) {
   const st = PGS[key] || (PGS[key] = { p: 1, sig: '' }); sig = sig || '';

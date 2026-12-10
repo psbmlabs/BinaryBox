@@ -87,7 +87,7 @@ async function pgLeaveApply() {
 
 const LF = { s: 'all', p: 1 };
 PGHOOK.leave = n => { LF.p = n; };
-/* the server sends ONE page (35 applications) at a time; every page is kept in the browser for 2 minutes and dropped as soon as you change anything */
+/* the server sends ONE page (30 applications) at a time; every page is kept in the browser for 2 minutes and dropped as soon as you change anything */
 async function pgLeaveList() {
   let d = await ccall('leave:' + LF.s + ':' + LF.p, 'leaveData', { page: LF.p, size: PAGE_SIZE, status: LF.s }, 120000, 'Loading leaves');
   LT = d.types; LF.p = d.page;
