@@ -223,7 +223,7 @@ function loading(msg) { // top line + centered Binary Box overlay (the overlay s
   lpT = setTimeout(() => { const p = $('#lp'); if (p && lpN > 0) { p.innerHTML = '<div class="lpc">' + bcube(60) + '<span>' + esc(msg || 'Working') + '</span><em></em></div>'; p.classList.add('on'); } }, 150);
   return () => { unlock(); lpN = Math.max(0, lpN - 1); if (!lpN) { clearTimeout(lpT); const p = $('#lp'); if (p) p.classList.remove('on'); bar(false); } };
 }
-async function adopt(st) { merge(st); apply(DB); persist(); if (window.redraw) await window.redraw(); fillPending(); }
+async function adopt(st) { try { merge(st); apply(DB); persist(); if (window.redraw) await window.redraw(); } finally { releaseBusy(); } fillPending(); } // the click shield of every Saving... button is released here, success or not
 function landing(u) { u = u || me; const P = k => u.role === 'Super Admin' || u.perms.indexOf(k) > -1; return P('tab_dashboard') ? 'dashboard.html' : P('tab_tasks') ? 'tasks.html' : P('tab_reviews') ? 'reviews.html' : P('tab_team') ? 'team.html' : P('tab_projects') ? 'projects.html' : P('tab_qr') ? 'qr.html' : P('tab_barcodes') ? 'barcodes.html' : P('tab_attendance') ? 'attendance.html' : 'profile.html'; }
 function toggleNav() { document.body.classList.toggle('nav-open'); }
 
@@ -242,7 +242,13 @@ function ask(msg, okText, danger) {
     $('#dn').onclick = () => done(false); $('#dy').onclick = () => done(true); o.onclick = e => { if (e.target === o) done(false); }; $('#dy').focus();
   });
 }
-function busy(b, t) { const o = b.innerHTML, unlock = lockUi(); b.classList.add('load'); b.disabled = true; b.innerHTML = bcube(16) + '<span>' + esc(t) + '</span>'; return () => { unlock(); b.classList.remove('load'); b.disabled = false; b.innerHTML = o; }; }
+const BUSYS = new Set(); // every button that is showing "Saving..." (so the click shield can never stay on)
+function releaseBusy() { Array.from(BUSYS).forEach(f => f()); }
+function busy(b, t) {
+  const o = b.innerHTML, unlock = lockUi(); b.classList.add('load'); b.disabled = true; b.innerHTML = bcube(16) + '<span>' + esc(t) + '</span>';
+  const rel = () => { BUSYS.delete(rel); unlock(); b.classList.remove('load'); b.disabled = false; b.innerHTML = o; };
+  BUSYS.add(rel); return rel;
+}
 /* Runs an action. With opt() the screen updates instantly and the server catches up in the background (the server sends back fresh data, so no second request). */
 async function act(fn, msg, opt) {
   if (opt) { opt(); if (window.redraw) await window.redraw(); if (msg) toast(msg); }
@@ -347,7 +353,9 @@ function modal(h, wide) {
 function closeM() { $('#m').classList.remove('on'); }
 async function submit(a, p, msg) {
   const b = $('#sv'), back = b ? busy(b, 'Saving...') : () => {};
-  try { const r = await call(a, p); closeM(); toast(msg || 'Saved'); if (r && r.state) await adopt(r.state); else await refresh(); } catch (e) { $('#me').textContent = e.message; back(); }
+  try { const r = await call(a, p); closeM(); toast(msg || 'Saved'); if (r && r.state) await adopt(r.state); else await refresh(); }
+  catch (e) { const m = $('#me'); if (m) m.textContent = e.message; else toast(e.message, 'err'); }
+  finally { back(); } // always release the click shield (before, a successful save left the page locked until reload)
 }
 function pwForm() {
   modal('<h3>Change password</h3><label>Current password</label><input id="w1" type="password"><label>New password (8+ characters)</label><input id="w2" type="password">' +
